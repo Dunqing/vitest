@@ -1,0 +1,17 @@
+{"cfg":"ncc","round":"warm","wall":20.219726765,"user_sys":"41.372 8.754","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"ncc_icc","round":"warm","wall":20.029173000,"user_sys":"43.073 9.098","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"ncc","round":"1","wall":19.567303214,"user_sys":"42.751 9.183","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"ncc_icc","round":"1","wall":19.370990387,"user_sys":"42.188 8.847","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"auto","round":"1","wall":18.807323854,"user_sys":"40.791 8.508","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"auto_icc","round":"1","wall":19.845445804,"user_sys":"43.010 8.992","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"off","round":"1","wall":21.459513514,"user_sys":"48.491 8.876","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"ncc_icc","round":"2","wall":19.331544495,"user_sys":"41.921 8.871","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"auto","round":"2","wall":19.904178369,"user_sys":"43.170 9.416","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"auto_icc","round":"2","wall":21.647955060,"user_sys":"48.458 10.392","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"off","round":"2","wall":22.434017731,"user_sys":"51.286 8.949","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"ncc","round":"2","wall":20.263157603,"user_sys":"44.293 9.637","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"auto","round":"3","wall":20.075298680,"user_sys":"43.922 9.527","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"auto_icc","round":"3","wall":20.273925673,"user_sys":"44.265 9.862","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"off","round":"3","wall":21.986492215,"user_sys":"49.958 9.006","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"ncc","round":"3","wall":19.953643559,"user_sys":"43.641 9.168","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
+{"cfg":"ncc_icc","round":"3","wall":20.004244877,"user_sys":"43.807 9.210","tests":" Tests 2792 passed | 21 expected fail | 100 skipped | 25 todo (2938)"}
