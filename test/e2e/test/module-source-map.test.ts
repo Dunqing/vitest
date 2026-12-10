@@ -43,7 +43,9 @@ test('compiled source', async () => {
     compiledSourceMap: script.sourceMapURL.slice(0, 29),
     codeHasSourceMap: module.meta.code.includes(sourceMapComment),
     codeHasCacheComment: module.meta.code.includes(['vitest', 'Cache='].join('')),
-    sourceMapSources: JSON.parse(module.meta.sourceMap).sources.map((s: string) => s.split('/').pop()),
+    sourceMapSources: (globalThis as any).__vitest_worker__.evaluatedModules
+      .getModuleSourceMapById(module.id)
+      .map.sources.map((s: string) => s.split('/').pop()),
     throwLocation: stack.split('\n')[1].match(/basic\.test\.ts:(\d+:\d+)/)?.[1],
   }).toEqual(inject('expected'))
 })
@@ -127,6 +129,31 @@ test('the fs module cache stores the source map after the code', async () => {
     file: join(first.root, 'basic.test.ts'),
     sources: ['basic.test.ts'],
   })
+})
+
+test('keeps the source map of a cached module on disk until a stack trace needs it', async () => {
+  const { stderr, testTree } = await runInlineTests(
+    {
+      'basic.test.ts': ts`
+import { expect, test } from 'vitest'
+
+interface Point {
+  x: number
+}
+
+test('source map', () => {
+  const modules = (globalThis as any).__vitest_worker__.evaluatedModules.idToModuleMap.values()
+  const module = [...modules].find(m => m.id.endsWith('/basic.test.ts'))
+  expect(module.meta.sourceMap).toBeUndefined()
+  const point: Point = { x: 1 }
+  expect(new Error(String(point.x)).stack!.split('\n')[1]).toContain('basic.test.ts:13:')
+})
+`,
+    },
+    { pool: 'threads', fsModuleCache: true, fsModuleCachePath: './.module-cache' },
+  )
+  expect(stderr).toBe('')
+  expect(testTree()).toEqual({ 'basic.test.ts': { 'source map': 'passed' } })
 })
 
 test('maps stack traces of a changed module in watch mode', async () => {
