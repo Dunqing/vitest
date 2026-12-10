@@ -92,6 +92,56 @@ test('keeps the source map comment when the main process has an open inspector',
   expect(testTree()).toEqual({ 'basic.test.ts': { 'compiled source': 'passed' } })
 })
 
+test('sends no source map for inlined dependencies', async () => {
+  const { stderr, testTree } = await runInlineTests({
+    'node_modules/dep/package.json': JSON.stringify({
+      name: 'dep',
+      type: 'module',
+      exports: './index.js',
+    }),
+    'node_modules/dep/index.js': `export const dep = 'dep'`,
+    'linked/package.json': JSON.stringify({
+      name: 'linked',
+      type: 'module',
+      exports: './index.js',
+    }),
+    'linked/index.js': `export const linked = 'linked'`,
+    'vitest.config.js': ts`
+      import { symlinkSync } from 'node:fs'
+      import { fileURLToPath } from 'node:url'
+
+      symlinkSync(
+        fileURLToPath(new URL('./linked', import.meta.url)),
+        fileURLToPath(new URL('./node_modules/linked', import.meta.url)),
+        'junction',
+      )
+
+      export default {
+        resolve: { preserveSymlinks: true },
+        test: { server: { deps: { inline: ['dep', 'linked'] } } },
+      }
+    `,
+    'basic.test.js': ts`
+      import { dep } from 'dep'
+      import { linked } from 'linked'
+      import { expect, test } from 'vitest'
+
+      test('source maps', () => {
+        const modules = [...globalThis.__vitest_worker__.evaluatedModules.idToModuleMap.values()]
+        const hasSourceMap = (file) => !!modules.find(m => m.file.endsWith(file)).meta.sourceMap
+        expect([dep, linked]).toEqual(['dep', 'linked'])
+        expect({
+          dep: hasSourceMap('/node_modules/dep/index.js'),
+          linked: hasSourceMap('/node_modules/linked/index.js'),
+          test: hasSourceMap('/basic.test.js'),
+        }).toEqual({ dep: false, linked: true, test: true })
+      })
+    `,
+  })
+  expect(stderr).toBe('')
+  expect(testTree()).toEqual({ 'basic.test.js': { 'source maps': 'passed' } })
+})
+
 test('the fs module cache stores the source map after the code', async () => {
   const config = {
     fsModuleCache: true,
