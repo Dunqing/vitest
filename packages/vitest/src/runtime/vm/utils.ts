@@ -93,7 +93,9 @@ export function getModuleNamespaceSync(m: VMModule): object {
       importer.linkRequests([m])
       importer.instantiate()
     } catch {
-      // the namespace is then created on the read below, as before
+      // `m` is already instantiated and the importer requests only its
+      // namespace, so a failure here is the importer's own: the namespace is
+      // then created on the read below, as before
     }
   }
   return m.namespace

@@ -867,7 +867,12 @@ test.for(['vmThreads', 'vmForks'] as const)(
           })
           observer.observe({ entryTypes: ['gc'] })
           let keep = []
+          const deadline = Date.now() + 30_000
           while (majors < count) {
+            if (Date.now() > deadline) {
+              observer.disconnect()
+              throw new Error('saw ' + majors + ' of ' + count + ' major collections in 30 s')
+            }
             for (let i = 0; i < 2000; i++) keep.push(new Array(64).fill(i))
             if (keep.length > 60_000) keep = []
             await new Promise(resolve => setImmediate(resolve))
@@ -879,10 +884,12 @@ test.for(['vmThreads', 'vmForks'] as const)(
           name: 'namespace-probe',
           viteEnvironment: 'client',
           async setupVM(options) {
-            if (contexts.length === 5) {
+            if (contexts.length === 7) {
               await majorCollections(4)
               const alive = contexts.filter(ref => ref.deref()).length
-              if (alive > 2) {
+              // the bound matches the leak-probe test: Node's ESM callback
+              // registry can keep the youngest worlds and the first one alive
+              if (alive > 4) {
                 throw new Error(alive + ' of ' + contexts.length + ' vm contexts of finished test files were not released')
               }
             }
@@ -893,7 +900,7 @@ test.for(['vmThreads', 'vmForks'] as const)(
         }
       `,
       ...Object.fromEntries(
-        ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => [`${name}.test.js`, testFile]),
+        ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((name) => [`${name}.test.js`, testFile]),
       ),
     })
 
