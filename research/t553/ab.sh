@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Interleaved A/B of Node compile cache (NCC) and the inline V8 code cache prototype (ICC)
+# on test/unit --project forks. Usage: ab.sh <outdir> <rounds>
+set -u
+OUT=$1; ROUNDS=${2:-3}; mkdir -p $OUT; cd "$(dirname "$0")/../../test/unit"
+V=../../packages/vitest/vitest.mjs
+run() { # name, env...
+  local name=$1; shift
+  local s e; s=$(date +%s.%N)
+  local t; t=$( { TIMEFORMAT='%U %S'; time env "$@" node $V run --project forks > $OUT/$name.log 2>&1; } 2>&1 )
+  local rc=$?; e=$(date +%s.%N)
+  local passed; passed=$(grep -m1 -E '^ +Tests ' $OUT/$name.log | tr -s ' ')
+  echo "{\"cfg\":\"${name%%.*}\",\"round\":\"${name##*.}\",\"wall\":$(echo "$e - $s" | bc),\"user_sys\":\"$t\",\"tests\":\"$passed\"}" >> $OUT/runs.jsonl
+}
+cfgs=(off ncc ncc_icc auto auto_icc)
+envs_off="NODE_DISABLE_COMPILE_CACHE=1"
+envs_ncc="NODE_COMPILE_CACHE=$OUT/cache-ncc VITEST_INLINE_CODE_CACHE=0"
+envs_ncc_icc="NODE_COMPILE_CACHE=$OUT/cache-both"
+envs_auto="VITEST_INLINE_CODE_CACHE=0"
+envs_auto_icc="VITEST_INLINE_CODE_CACHE=1"
+# warmup: fills fsModuleCache and the persistent caches
+for c in ncc ncc_icc; do v=envs_$c; run $c.warm ${!v}; done
+for r in $(seq 1 $ROUNDS); do
+  n=${#cfgs[@]}
+  for i in $(seq 0 $((n-1))); do c=${cfgs[$(( (i + r) % n ))]}; v=envs_$c; run $c.$r ${!v}; done
+done

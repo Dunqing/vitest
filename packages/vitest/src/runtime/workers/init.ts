@@ -9,6 +9,7 @@ import { serializeError } from '@vitest/utils/error'
 import { disableDefaultColors } from 'tinyrainbow'
 import { Traces } from '../../utils/traces'
 import * as listeners from '../listeners'
+import { flushInlineCodeCache } from '../moduleRunner/inlineCodeCache'
 import { createRuntimeRpc } from '../rpc'
 import * as entrypoint from '../worker'
 
@@ -280,6 +281,7 @@ export function init(worker: Options): void {
         // afford it.
         const persistCompileCache = () => {
           try {
+            flushInlineCodeCache()
             Module.flushCompileCache?.()
           } catch {}
         }

@@ -21,6 +21,7 @@ import {
   ssrModuleExportsKey,
 } from 'vite/module-runner'
 import { Traces } from '../../utils/traces'
+import { runInThisContextCached } from './inlineCodeCache'
 import { ModuleDebug } from './moduleDebug'
 
 const isWindows = process.platform === 'win32'
@@ -437,7 +438,7 @@ export class VitestModuleEvaluator implements ModuleEvaluator {
             wrappedCode,
             options,
           ).runInContext(this.vm.context)
-        : vm.runInThisContext(wrappedCode, options)
+        : runInThisContextCached(wrappedCode, options)
 
       // top-level `this` is the global object, as in a script
       await initModule.call(this.globalObject, ...argumentsValues)
