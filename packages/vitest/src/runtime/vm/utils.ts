@@ -59,6 +59,49 @@ export const SourceTextModule: typeof VMSourceTextModule = (vm as any).SourceTex
 export const supportsSyncEsmEvaluate: boolean =
   typeof SourceTextModule?.prototype.hasAsyncGraph === 'function'
 
+// V8 creates a module's namespace object on first request, in the context that
+// is current at that moment. Node's `namespace` getter does not enter the
+// module's context, so reading it from the worker creates the namespace in the
+// worker's context, with a map whose constructor is the worker's `Object`. Once
+// optimized code in the test's context embeds that map, V8's map retention
+// keeps it (and through it the namespace, its module and the whole test
+// context) alive through every regular mark-compact. Linking a one-line
+// importer in the module's context first makes V8 create the namespace there.
+const namespacesInContext = new WeakSet<VMModule>()
+
+function canCreateNamespaceInContext(m: VMModule): boolean {
+  // an unlinked module would get linked by the importer, and an errored one
+  // fails it: both keep Node's own `namespace` behavior
+  return (m.status === 'linked' || m.status === 'evaluated') && !namespacesInContext.has(m)
+}
+
+function createNamespaceImporter(m: VMModule): VMSourceTextModule {
+  namespacesInContext.add(m)
+  return new SourceTextModule('import * as namespace from "vitest:namespace"', {
+    context: m.context,
+    identifier: 'vitest:namespace-importer',
+  })
+}
+
+export function getModuleNamespaceSync(m: VMModule): object {
+  if (supportsSyncEsmEvaluate && canCreateNamespaceInContext(m)) {
+    const importer = createNamespaceImporter(m)
+    importer.linkRequests([m])
+    importer.instantiate()
+  }
+  return m.namespace
+}
+
+export async function getModuleNamespace(m: VMModule): Promise<object> {
+  if (supportsSyncEsmEvaluate) {
+    return getModuleNamespaceSync(m)
+  }
+  if (canCreateNamespaceInContext(m)) {
+    await createNamespaceImporter(m).link(() => m)
+  }
+  return m.namespace
+}
+
 // Returns true when `source` contains ESM syntax: static import/export
 // statements or `import.meta` (dynamic import is allowed in CJS and does not
 // count). Returns false when the lexer cannot parse the source at all —

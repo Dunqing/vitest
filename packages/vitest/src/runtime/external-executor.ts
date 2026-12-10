@@ -14,6 +14,8 @@ import { EsmExecutor } from './vm/esm-executor'
 import {
   activeImportModuleDynamically,
   createRequireAsyncModuleError,
+  getModuleNamespace,
+  getModuleNamespaceSync,
   hasEsmSyntax,
   setActiveVmExecutor,
   supportsSyncEsmEvaluate,
@@ -104,7 +106,7 @@ export class ExternalModulesExecutor {
   async import(identifier: string): Promise<object> {
     const module = await this.createModule(identifier)
     await this.esm.evaluateModule(module)
-    return module.namespace
+    return getModuleNamespace(module)
   }
 
   require(identifier: string): any {
@@ -148,7 +150,7 @@ export class ExternalModulesExecutor {
   private requireEsm = (resolvedPath: string): unknown => {
     const { url } = this.getModuleInformation(resolvedPath)
     const module = this.esm.requireEsModuleSync(url)
-    const namespace = module.namespace as Record<string, unknown>
+    const namespace = getModuleNamespaceSync(module) as Record<string, unknown>
     // Node parity: an ES module can define its own require() result with an
     // export named "module.exports"
     return 'module.exports' in namespace ? namespace['module.exports'] : namespace

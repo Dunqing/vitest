@@ -7,6 +7,7 @@ import { basename, dirname, extname } from 'pathe'
 import { createV8ModuleWithCacheReset } from './code-cache'
 import {
   activeImportModuleDynamically,
+  getModuleNamespaceSync,
   interopCommonJsModule,
   supportsSyncEsmEvaluate,
   SyntheticModule,
@@ -405,7 +406,7 @@ export class CommonjsExecutor {
         continue
       }
       const exports = this.require(identifier)
-      for (const key of Object.keys(module.namespace)) {
+      for (const key of Object.keys(getModuleNamespaceSync(module))) {
         if (key !== 'default') {
           module.setExport(key, exports[key])
         }

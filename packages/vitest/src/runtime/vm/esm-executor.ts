@@ -12,6 +12,7 @@ import { VITEST_VM_CONTEXT_SYMBOL } from '../moduleRunner/startVitestModuleRunne
 import {
   createConcurrentRequireError,
   createRequireAsyncModuleError,
+  getModuleNamespace,
   SourceTextModule,
   SyntheticModule,
 } from './utils'
@@ -439,7 +440,8 @@ export class EsmExecutor {
             importsObject[module] = {}
           }
           await evaluateModule(moduleLookup[module])
-          importsObject[module][name] = (moduleLookup[module].namespace as any)[name]
+          const namespace = await getModuleNamespace(moduleLookup[module])
+          importsObject[module][name] = (namespace as any)[name]
         }
         const wasmInstance = new WebAssembly.Instance(wasmModule, importsObject)
         for (const { name } of exports) {
