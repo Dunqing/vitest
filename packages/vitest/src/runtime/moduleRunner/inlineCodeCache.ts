@@ -12,12 +12,14 @@
 // `VITEST_INLINE_CODE_CACHE=0` turns it off (for A/B measurement).
 import type { ScriptOptions } from 'node:vm'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import Module from 'node:module'
 import { join } from 'node:path'
 import vm from 'node:vm'
 
 let directory: string | null | undefined
+const minSize = Number(process.env.VITEST_INLINE_CODE_CACHE_MIN || 0)
+const sizeLog = process.env.VITEST_INLINE_CODE_CACHE_SIZES
 
 function getDirectory(): string | null {
   if (directory === undefined) {
@@ -62,7 +64,12 @@ export function runInThisContextCached(
   options: ScriptOptions & { filename: string },
 ): any {
   const dir = getDirectory()
-  if (!dir) {
+  if (sizeLog) {
+    try {
+      appendFileSync(sizeLog, `${code.length}\n`)
+    } catch {}
+  }
+  if (!dir || code.length < minSize) {
     return vm.runInThisContext(code, options)
   }
   const key = createHash('sha1').update(options.filename).update('\0').update(code).digest('hex')

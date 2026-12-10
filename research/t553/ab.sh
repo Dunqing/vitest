@@ -19,6 +19,9 @@ envs_ncc="NODE_COMPILE_CACHE=$C/cache-ncc VITEST_INLINE_CODE_CACHE=0"
 envs_ncc_icc="NODE_COMPILE_CACHE=$C/cache-both"
 envs_auto="VITEST_INLINE_CODE_CACHE=0"
 envs_auto_icc="VITEST_INLINE_CODE_CACHE=1"
+envs_icc0="NODE_COMPILE_CACHE=$C/cache-both"
+envs_icc4k="NODE_COMPILE_CACHE=$C/cache-both VITEST_INLINE_CODE_CACHE_MIN=4096"
+envs_icc16k="NODE_COMPILE_CACHE=$C/cache-both VITEST_INLINE_CODE_CACHE_MIN=16384"
 # warmup: fills fsModuleCache and the persistent caches
 [ -n "${CACHE:-}" ] || for c in ncc ncc_icc; do v=envs_$c; run $c.warm ${!v}; done
 for r in $(seq 1 $ROUNDS); do
