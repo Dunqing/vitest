@@ -7,7 +7,7 @@ import type { ExternalModulesExecutor } from '../external-executor'
 import type { CreateImportMeta } from './moduleRunner'
 import fs from 'node:fs'
 import { isBrowserExternal, isBuiltin, toBuiltin } from '../../utils/modules'
-import { splitSourceMap } from '../../utils/moduleSourceMap'
+import { splitModuleCode, splitSourceMap } from '../../utils/moduleSourceMap'
 import { isInspectorOpen } from '../inspector'
 import { getSafeWorkerState } from '../utils'
 import { getCachedVitestImport } from './cachedResolver'
@@ -140,6 +140,18 @@ export function startVitestModuleRunner(options: ContextModuleRunnerOptions): Vi
       vm,
     )
 
+  // a debugger attached to the main process can attach to worker threads too
+  const inlineSourceMap = () => state().config.inspector.openInMainProcess || isInspectorOpen()
+
+  // the source map is read from the file when a stack trace needs it,
+  // keeping it in every evaluated module takes a lot of memory
+  const readFetchedModule = (file: string): { code: string; sourceMap?: string } => {
+    const content = readFileSync(file)
+    return inlineSourceMap()
+      ? splitSourceMap(content.toString('utf-8'))
+      : { code: splitModuleCode(content) }
+  }
+
   const moduleRunner: VitestModuleRunner = new VitestModuleRunner({
     spyModule: options.spyModule,
     evaluatedModules: options.evaluatedModules,
@@ -148,8 +160,7 @@ export function startVitestModuleRunner(options: ContextModuleRunnerOptions): Vi
     mocker: options.mocker,
     transport: {
       get inlineSourceMap() {
-        // a debugger attached to the main process can attach to worker threads too
-        return state().config.inspector.openInMainProcess || isInspectorOpen()
+        return inlineSourceMap()
       },
       async fetchModule(id, importer, options) {
         const resolvingModules = state().resolvingModules
@@ -235,8 +246,7 @@ export function startVitestModuleRunner(options: ContextModuleRunnerOptions): Vi
             if (warmResult) {
               if ('tmp' in warmResult) {
                 try {
-                  const { code, sourceMap } = splitSourceMap(readFileSync(warmResult.tmp, 'utf-8'))
-                  return { code, sourceMap, ...warmResult }
+                  return { ...readFetchedModule(warmResult.tmp), ...warmResult }
                 } catch {
                   // the tmp file is gone — fall back to a live fetch
                 }
@@ -251,8 +261,7 @@ export function startVitestModuleRunner(options: ContextModuleRunnerOptions): Vi
             rpc().fetch(id, importer, environment(), options, otelCarrier),
           )
           if ('cached' in result) {
-            const { code, sourceMap } = splitSourceMap(readFileSync(result.tmp, 'utf-8'))
-            return { code, sourceMap, ...result }
+            return { ...readFetchedModule(result.tmp), ...result }
           }
           return result
         } catch (cause: any) {

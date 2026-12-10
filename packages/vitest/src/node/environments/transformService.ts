@@ -23,7 +23,7 @@ import type {
 import type { VitestResolver } from '../resolver'
 import type { ResolvedConfig } from '../types/config'
 import { hash } from 'node:crypto'
-import { existsSync, mkdirSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { isExternalUrl, unwrapId } from '@vitest/utils/helpers'
 import { join } from 'pathe'
@@ -615,9 +615,7 @@ function processResultSource(environment: DevEnvironment, result: FetchResult): 
   }
 
   const node = environment.moduleGraph.getModuleById(result.id)
-  const sourceMap = node?.transformResult
-    ? getSourceMap(node.transformResult, result.file)
-    : undefined
+  const sourceMap = node?.transformResult ? getSourceMap(node.transformResult) : undefined
 
   return {
     ...result,
@@ -635,7 +633,7 @@ const OTHER_SOURCE_MAP_REGEXP = new RegExp(
 // - we don't need //# sourceURL since we are running code in VM
 //   - important in stack traces and the V8 coverage
 // - we need to inject an empty line for --inspect-brk
-function getSourceMap(result: TransformResult, file: string | null): string | undefined {
+function getSourceMap(result: TransformResult): string | undefined {
   if (result.__vitestSourceMap !== undefined) {
     return result.__vitestSourceMap ?? undefined
   }
@@ -652,12 +650,6 @@ function getSourceMap(result: TransformResult, file: string | null): string | un
     result.code = result.code.replace(OTHER_SOURCE_MAP_REGEXP, '')
   }
 
-  // workers keep the map of every module they run, so only the user's code gets one
-  if (isDependency(file)) {
-    result.__vitestSourceMap = null
-    return undefined
-  }
-
   const sourceMap = { ...map }
 
   // If the first line is not present on source maps, add simple 1:1 mapping ([0,0,0,0], [1,0,0,0])
@@ -668,20 +660,6 @@ function getSourceMap(result: TransformResult, file: string | null): string | un
 
   result.__vitestSourceMap = JSON.stringify(sourceMap)
   return result.__vitestSourceMap
-}
-
-const NODE_MODULES_RE = /[\\/]node_modules[\\/]/
-
-// a linked package is the user's code, so check the real path
-function isDependency(file: string | null): boolean {
-  if (!file || !NODE_MODULES_RE.test(file)) {
-    return false
-  }
-  try {
-    return NODE_MODULES_RE.test(realpathSync(file))
-  } catch {
-    return false
-  }
 }
 
 function getCachedResult(

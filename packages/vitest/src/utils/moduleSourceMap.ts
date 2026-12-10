@@ -26,6 +26,17 @@ export function splitSourceMap(content: string): { code: string; sourceMap: stri
   return { code, sourceMap }
 }
 
+/**
+ * The code without the source map. Only that part of the file is decoded,
+ * so the returned string doesn't keep the source map in memory.
+ */
+export function splitModuleCode(content: Buffer): string {
+  const mapIndex = content.lastIndexOf(SOURCE_MAP_SEPARATOR)
+  return splitCachedModule(
+    content.toString('utf-8', 0, mapIndex === -1 ? content.length : mapIndex),
+  ).code
+}
+
 export function splitCachedModule(content: string): {
   code: string
   sourceMap: string | undefined

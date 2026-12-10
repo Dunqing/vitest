@@ -43,18 +43,23 @@ test('compiled source', async () => {
     compiledSourceMap: script.sourceMapURL.slice(0, 29),
     codeHasSourceMap: module.meta.code.includes(sourceMapComment),
     codeHasCacheComment: module.meta.code.includes(['vitest', 'Cache='].join('')),
-    sourceMapSources: JSON.parse(module.meta.sourceMap).sources.map((s: string) => s.split('/').pop()),
+    metaHasSourceMap: module.meta.sourceMap !== undefined,
+    sourceMapSources: (globalThis as any).__vitest_worker__.evaluatedModules
+      .getModuleSourceMapById(module.id)
+      .map.sources.map((s: string) => s.split('/').pop()),
     throwLocation: stack.split('\n')[1].match(/basic\.test\.ts:(\d+:\d+)/)?.[1],
   }).toEqual(inject('expected'))
 })
 `
 
-function expected(compiledSourceMap: string): TestUserConfig['provide'] {
+function expected(compiledSourceMap: string, metaHasSourceMap = true): TestUserConfig['provide'] {
   return {
     expected: {
       compiledSourceMap,
       // the transport adds the comment to the fetched code
       codeHasSourceMap: compiledSourceMap !== '',
+      // the source map of a module read from a file stays in the file until a stack trace needs it
+      metaHasSourceMap,
       // only the server reads the metadata of the fs module cache
       codeHasCacheComment: false,
       sourceMapSources: ['basic.test.ts'],
@@ -68,7 +73,11 @@ test.for(['forks', 'threads', 'vmForks', 'vmThreads'] as const)(
   async (pool) => {
     const { stderr, testTree } = await runInlineTests(
       { 'basic.test.ts': testFile },
-      { pool, fsModuleCache: false, provide: expected('') },
+      {
+        pool,
+        fsModuleCache: false,
+        provide: expected('', pool === 'threads' || pool === 'vmThreads'),
+      },
     )
     expect(stderr).toBe('')
     expect(testTree()).toEqual({ 'basic.test.ts': { 'compiled source': 'passed' } })
@@ -92,61 +101,11 @@ test('keeps the source map comment when the main process has an open inspector',
   expect(testTree()).toEqual({ 'basic.test.ts': { 'compiled source': 'passed' } })
 })
 
-test('sends no source map for inlined dependencies', async () => {
-  const { stderr, testTree } = await runInlineTests({
-    'node_modules/dep/package.json': JSON.stringify({
-      name: 'dep',
-      type: 'module',
-      exports: './index.js',
-    }),
-    'node_modules/dep/index.js': `export const dep = 'dep'`,
-    'linked/package.json': JSON.stringify({
-      name: 'linked',
-      type: 'module',
-      exports: './index.js',
-    }),
-    'linked/index.js': `export const linked = 'linked'`,
-    'vitest.config.js': ts`
-      import { symlinkSync } from 'node:fs'
-      import { fileURLToPath } from 'node:url'
-
-      symlinkSync(
-        fileURLToPath(new URL('./linked', import.meta.url)),
-        fileURLToPath(new URL('./node_modules/linked', import.meta.url)),
-        'junction',
-      )
-
-      export default {
-        resolve: { preserveSymlinks: true },
-        test: { server: { deps: { inline: ['dep', 'linked'] } } },
-      }
-    `,
-    'basic.test.js': ts`
-      import { dep } from 'dep'
-      import { linked } from 'linked'
-      import { expect, test } from 'vitest'
-
-      test('source maps', () => {
-        const modules = [...globalThis.__vitest_worker__.evaluatedModules.idToModuleMap.values()]
-        const hasSourceMap = (file) => !!modules.find(m => m.file.endsWith(file)).meta.sourceMap
-        expect([dep, linked]).toEqual(['dep', 'linked'])
-        expect({
-          dep: hasSourceMap('/node_modules/dep/index.js'),
-          linked: hasSourceMap('/node_modules/linked/index.js'),
-          test: hasSourceMap('/basic.test.js'),
-        }).toEqual({ dep: false, linked: true, test: true })
-      })
-    `,
-  })
-  expect(stderr).toBe('')
-  expect(testTree()).toEqual({ 'basic.test.js': { 'source maps': 'passed' } })
-})
-
 test('the fs module cache stores the source map after the code', async () => {
   const config = {
     fsModuleCache: true,
     fsModuleCachePath: './.module-cache',
-    provide: expected(''),
+    provide: expected('', false),
   }
   const first = await runInlineTests({ 'basic.test.ts': testFile }, config)
   expect(first.stderr).toBe('')
