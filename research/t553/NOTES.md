@@ -120,3 +120,32 @@ expected net effect is ~40 ms of 48 s CPU (0.1%), so "no detectable downside" th
 grows with inlined code size (fixture -11%, native-dom -6%). Default on wherever Node's compile
 cache is on, with a 2 KB threshold, is supportable; always-on (outside NCC's gating) is not, for
 the coverage and macOS/Windows reasons in section 5.
+
+## 7. Real-world check: n8n `@n8n/design-system` (Vue 3 + jsdom, 168 files)
+
+n8n-io/n8n b07cde41 (2026-12-10), Node 26.15.0, its Vitest 5.0.1 (default forks, isolate) with
+`patch-vitest-5.0.1.cjs` (the prototype's logic, 2 KB threshold) applied to
+dist/module-evaluator.js. Linux, 4 vCPU. `n8n-ab.sh`: warmup, then 5 interleaved rounds. All runs
+168 files / 2451 tests passed.
+
+| config | CPU median [range] s | wall median [range] s |
+|---|---|---|
+| no compile cache | 244.3 [235.7-264.3] (+6.1%) | 79.6 [76.7-86.0] (+6.6%) |
+| persistent NCC | 230.2 [225.8-239.0] | 74.6 [73.6-77.0] |
+| NCC + inline cache (≥2 KB) | 228.9 [217.8-234.7] (-0.5%) | 73.8 [70.5-76.0] (-1.1%) |
+
+Inline cache: 855 modules ≥2 KB cached (11 MB of code cache); NCC: 3746 entries, 24 MB.
+Result: within noise. Node's compile cache helps (-6%); the inline cache doesn't. Per file the
+cost is jsdom setup, setup files, tests and Node-loaded deps (element-plus is loaded by Node
+from its dist bundle, covered by NCC); the inlined Vue sources save only a few ms per file.
+n8n is on Vitest 5.0.1, which predates #12135; on a Vitest with #12135, Linux runs get the NCC
+gain automatically when files ≥ 10 × maxWorkers.
+
+Caveat: Vitest 5.0.1 predates #12117 (parse once); not expected to change the conclusion.
+
+## Overall conclusion
+
+The inline code cache pays off only where per-file inlined code is very large (native-dom
+browser mode -6%, synthetic -11%); Vitest's own suite and n8n's design system show no measurable
+gain. Not worth an upstream proposal on current evidence. Node's compile cache (already automatic
+on main for Linux isolated forks via #12135) is the part that matters: -6% (n8n), -12% (test/unit).

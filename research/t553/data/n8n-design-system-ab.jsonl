@@ -1,0 +1,17 @@
+{"cfg":"ncc","round":"warm","wall":73.656800447,"user_sys":"196.649 30.987","tests":" Tests 2451 passed (2451)"}
+{"cfg":"icc2k","round":"warm","wall":73.447821827,"user_sys":"195.420 32.356","tests":" Tests 2451 passed (2451)"}
+{"cfg":"ncc","round":"1","wall":77.047423462,"user_sys":"207.389 31.585","tests":" Tests 2451 passed (2451)"}
+{"cfg":"icc2k","round":"1","wall":73.826914146,"user_sys":"196.821 32.421","tests":" Tests 2451 passed (2451)"}
+{"cfg":"off","round":"1","wall":79.230426373,"user_sys":"215.415 28.896","tests":" Tests 2451 passed (2451)"}
+{"cfg":"icc2k","round":"2","wall":72.918972380,"user_sys":"194.207 31.822","tests":" Tests 2451 passed (2451)"}
+{"cfg":"off","round":"2","wall":80.706268360,"user_sys":"219.505 29.287","tests":" Tests 2451 passed (2451)"}
+{"cfg":"ncc","round":"2","wall":74.649623621,"user_sys":"198.437 31.087","tests":" Tests 2451 passed (2451)"}
+{"cfg":"off","round":"3","wall":85.974376158,"user_sys":"233.023 31.307","tests":" Tests 2451 passed (2451)"}
+{"cfg":"ncc","round":"3","wall":73.556317588,"user_sys":"196.081 29.735","tests":" Tests 2451 passed (2451)"}
+{"cfg":"icc2k","round":"3","wall":75.967331514,"user_sys":"202.193 32.544","tests":" Tests 2451 passed (2451)"}
+{"cfg":"ncc","round":"4","wall":75.407987530,"user_sys":"201.779 32.041","tests":" Tests 2451 passed (2451)"}
+{"cfg":"icc2k","round":"4","wall":74.064167620,"user_sys":"198.061 30.870","tests":" Tests 2451 passed (2451)"}
+{"cfg":"off","round":"4","wall":76.705568480,"user_sys":"207.463 28.267","tests":" Tests 2451 passed (2451)"}
+{"cfg":"icc2k","round":"5","wall":70.473163683,"user_sys":"186.724 31.120","tests":" Tests 2451 passed (2451)"}
+{"cfg":"off","round":"5","wall":79.595525314,"user_sys":"214.372 28.963","tests":" Tests 2451 passed (2451)"}
+{"cfg":"ncc","round":"5","wall":74.235598126,"user_sys":"199.760 30.435","tests":" Tests 2451 passed (2451)"}
