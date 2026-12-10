@@ -825,6 +825,92 @@ test.for(['vmThreads', 'vmForks'] as const)(
   },
 )
 
+// a namespace that Node creates in the worker's context gets a map whose
+// constructor is the worker's `Object`; once optimized code in a file's context
+// reads the namespace, V8's map retention keeps that map, and with it the whole
+// context, through every regular mark-compact. A forced gc() drops retained
+// maps, so the probe lets allocation trigger the collections instead.
+test.for(['vmThreads', 'vmForks'] as const)(
+  '%s releases the vm contexts of files that read an external namespace in optimized code',
+  async (pool) => {
+    const testFile = `
+      import { expect, test } from 'vitest'
+      import { a, b } from 'ns-dep'
+
+      test('reads the namespace in optimized code', () => {
+        let sum = 0
+        for (let i = 0; i < 200_000; i++) {
+          sum += a + b()
+        }
+        expect(sum).toBe(600_000)
+      })
+    `
+    const { root } = useTmpFS({
+      'node_modules/ns-dep/package.json': JSON.stringify({
+        name: 'ns-dep',
+        type: 'module',
+        main: './index.js',
+      }),
+      'node_modules/ns-dep/index.js': `export const a = 1\nexport function b() { return 2 }\n`,
+      'probe-env.js': `
+        import { PerformanceObserver } from 'node:perf_hooks'
+        import { builtinEnvironments } from 'vitest/runtime'
+
+        const contexts = []
+
+        async function majorCollections(count) {
+          let majors = 0
+          const observer = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) {
+              if (entry.detail?.kind === 4) majors++
+            }
+          })
+          observer.observe({ entryTypes: ['gc'] })
+          let keep = []
+          while (majors < count) {
+            for (let i = 0; i < 2000; i++) keep.push(new Array(64).fill(i))
+            if (keep.length > 60_000) keep = []
+            await new Promise(resolve => setImmediate(resolve))
+          }
+          observer.disconnect()
+        }
+
+        export default {
+          name: 'namespace-probe',
+          viteEnvironment: 'client',
+          async setupVM(options) {
+            if (contexts.length === 5) {
+              await majorCollections(4)
+              const alive = contexts.filter(ref => ref.deref()).length
+              if (alive > 2) {
+                throw new Error(alive + ' of ' + contexts.length + ' vm contexts of finished test files were not released')
+              }
+            }
+            const env = await builtinEnvironments.jsdom.setupVM(options)
+            contexts.push(new WeakRef(env.getVmContext()))
+            return env
+          },
+        }
+      `,
+      ...Object.fromEntries(
+        ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => [`${name}.test.js`, testFile]),
+      ),
+    })
+
+    const { stderr, exitCode } = await runVitestCli(
+      'run',
+      '--root',
+      root,
+      `--pool=${pool}`,
+      '--maxWorkers=1',
+      '--environment=./probe-env.js',
+    )
+
+    expect(stderr).toBe('')
+    expect(exitCode).toBe(0)
+  },
+)
+
 // changing V8 flags at runtime invalidates the module code cache shared across
 // files on a worker: via the context's `node:v8` the cache is cleared up front,
 // via anything else (here the worker realm's binding) the rejection is caught

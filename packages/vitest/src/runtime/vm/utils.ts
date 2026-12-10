@@ -67,16 +67,18 @@ export const supportsSyncEsmEvaluate: boolean =
 // keeps it (and through it the namespace, its module and the whole test
 // context) alive through every regular mark-compact. Linking a one-line
 // importer in the module's context first makes V8 create the namespace there.
-const namespacesInContext = new WeakSet<VMModule>()
+const namespacesInContext = new WeakMap<VMModule, Promise<void> | undefined>()
 
+// an unlinked module would get linked by the importer, and an errored one
+// fails it: both keep Node's own `namespace` behavior
 function canCreateNamespaceInContext(m: VMModule): boolean {
-  // an unlinked module would get linked by the importer, and an errored one
-  // fails it: both keep Node's own `namespace` behavior
-  return (m.status === 'linked' || m.status === 'evaluated') && !namespacesInContext.has(m)
+  return (
+    (m.status === 'linked' || m.status === 'evaluating' || m.status === 'evaluated') &&
+    !namespacesInContext.has(m)
+  )
 }
 
 function createNamespaceImporter(m: VMModule): VMSourceTextModule {
-  namespacesInContext.add(m)
   return new SourceTextModule('import * as namespace from "vitest:namespace"', {
     context: m.context,
     identifier: 'vitest:namespace-importer',
@@ -85,9 +87,14 @@ function createNamespaceImporter(m: VMModule): VMSourceTextModule {
 
 export function getModuleNamespaceSync(m: VMModule): object {
   if (supportsSyncEsmEvaluate && canCreateNamespaceInContext(m)) {
-    const importer = createNamespaceImporter(m)
-    importer.linkRequests([m])
-    importer.instantiate()
+    namespacesInContext.set(m, undefined)
+    try {
+      const importer = createNamespaceImporter(m)
+      importer.linkRequests([m])
+      importer.instantiate()
+    } catch {
+      // the namespace is then created on the read below, as before
+    }
   }
   return m.namespace
 }
@@ -97,8 +104,17 @@ export async function getModuleNamespace(m: VMModule): Promise<object> {
     return getModuleNamespaceSync(m)
   }
   if (canCreateNamespaceInContext(m)) {
-    await createNamespaceImporter(m).link(() => m)
+    namespacesInContext.set(
+      m,
+      // a failed link leaves the namespace to the read below, as before
+      createNamespaceImporter(m)
+        .link(() => m)
+        .catch(() => {}),
+    )
   }
+  // a concurrent caller waits for the importer instead of creating the
+  // namespace in the worker's context first
+  await namespacesInContext.get(m)
   return m.namespace
 }
 
