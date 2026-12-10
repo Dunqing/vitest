@@ -902,7 +902,6 @@ test.for(['vmThreads', 'vmForks'] as const)(
       '--root',
       root,
       `--pool=${pool}`,
-      '--maxWorkers=1',
       '--environment=./probe-env.js',
     )
 
