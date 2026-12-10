@@ -33,6 +33,11 @@ export interface ContextModuleRunnerOptions {
   traces?: Traces // optional to keep backwards compat
   spyModule?: typeof import('@vitest/spy')
   createImportMeta?: CreateImportMeta
+  /**
+   * Reads a module that the server stored on disk (`fsModuleCache` or the forks pool's tmp copies).
+   * @internal
+   */
+  readCachedModule?: (path: string) => string
 }
 
 const cwd = process.cwd()
@@ -42,6 +47,8 @@ export function startVitestModuleRunner(options: ContextModuleRunnerOptions): Vi
   const traces = options.traces
   const state = (): WorkerGlobalState => getSafeWorkerState() || options.state
   const rpc = () => state().rpc
+  const readCachedModule =
+    options.readCachedModule ?? ((path: string) => readFileSync(path, 'utf-8'))
 
   // Wall time the worker spends blocked on server round-trips, measured as the
   // union of in-flight intervals: sibling imports await fetches concurrently,
@@ -235,7 +242,7 @@ export function startVitestModuleRunner(options: ContextModuleRunnerOptions): Vi
             if (warmResult) {
               if ('tmp' in warmResult) {
                 try {
-                  const { code, sourceMap } = splitSourceMap(readFileSync(warmResult.tmp, 'utf-8'))
+                  const { code, sourceMap } = splitSourceMap(readCachedModule(warmResult.tmp))
                   return { code, sourceMap, ...warmResult }
                 } catch {
                   // the tmp file is gone — fall back to a live fetch
@@ -251,7 +258,7 @@ export function startVitestModuleRunner(options: ContextModuleRunnerOptions): Vi
             rpc().fetch(id, importer, environment(), options, otelCarrier),
           )
           if ('cached' in result) {
-            const { code, sourceMap } = splitSourceMap(readFileSync(result.tmp, 'utf-8'))
+            const { code, sourceMap } = splitSourceMap(readCachedModule(result.tmp))
             return { code, sourceMap, ...result }
           }
           return result

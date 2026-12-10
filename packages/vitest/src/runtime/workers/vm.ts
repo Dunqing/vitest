@@ -2,6 +2,7 @@ import type { Context } from 'node:vm'
 import type { WorkerGlobalState, WorkerSetupContext } from '../../types/worker'
 import type { Traces } from '../../utils/traces'
 import type { ModuleInformation } from '../external-executor'
+import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import v8 from 'node:v8'
 import { isContext, runInContext } from 'node:vm'
@@ -32,6 +33,43 @@ const packageCache = new Map<string, string>()
 const codeCache = new CodeCache()
 const resolveCache = new Map<string, string>()
 const moduleInfoCache = new Map<string, ModuleInformation>()
+
+// Each test file has a fresh module graph and fetches every module again, so keep the code the
+// server stored on disk (fs module cache or the forks pool's tmp copies) for the worker's later
+// files instead of reading another copy per file. The server can rewrite a file at the same path
+// when it transforms the module again. It writes a new file and renames it over the old one, so a
+// rewritten file has a new inode and is read again.
+interface CachedModule {
+  ino: number
+  mtimeMs: number
+  size: number
+  content: string
+}
+
+const cachedModules = new Map<string, CachedModule>()
+
+function readCachedModule(path: string): string {
+  const { ino, mtimeMs, size } = fs.statSync(path)
+  const cached = cachedModules.get(path)
+  if (cached && cached.ino === ino && cached.mtimeMs === mtimeMs && cached.size === size) {
+    return cached.content
+  }
+  // the metadata and the content come from the same file, even if it is replaced in between
+  const fd = fs.openSync(path, 'r')
+  try {
+    const stats = fs.fstatSync(fd)
+    const content = fs.readFileSync(fd, 'utf-8')
+    cachedModules.set(path, {
+      ino: stats.ino,
+      mtimeMs: stats.mtimeMs,
+      size: stats.size,
+      content,
+    })
+    return content
+  } finally {
+    fs.closeSync(fd)
+  }
+}
 
 export async function runVmTests(
   method: 'run' | 'collect',
@@ -158,6 +196,7 @@ export async function runVmTests(
     externalModulesExecutor,
     createImportMeta: createNodeImportMeta,
     traces,
+    readCachedModule,
   })
 
   emitModuleRunner(moduleRunner as any)
