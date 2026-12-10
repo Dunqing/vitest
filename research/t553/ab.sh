@@ -12,14 +12,15 @@ run() { # name, env...
   local passed; passed=$(grep -m1 -E '^ +Tests ' $OUT/$name.log | tr -s ' ')
   echo "{\"cfg\":\"${name%%.*}\",\"round\":\"${name##*.}\",\"wall\":$(echo "$e - $s" | bc),\"user_sys\":\"$t\",\"tests\":\"$passed\"}" >> $OUT/runs.jsonl
 }
-cfgs=(off ncc ncc_icc auto auto_icc)
+read -r -a cfgs <<< "${CFGS:-off ncc ncc_icc auto auto_icc}"
+C=${CACHE:-$OUT}
 envs_off="NODE_DISABLE_COMPILE_CACHE=1"
-envs_ncc="NODE_COMPILE_CACHE=$OUT/cache-ncc VITEST_INLINE_CODE_CACHE=0"
-envs_ncc_icc="NODE_COMPILE_CACHE=$OUT/cache-both"
+envs_ncc="NODE_COMPILE_CACHE=$C/cache-ncc VITEST_INLINE_CODE_CACHE=0"
+envs_ncc_icc="NODE_COMPILE_CACHE=$C/cache-both"
 envs_auto="VITEST_INLINE_CODE_CACHE=0"
 envs_auto_icc="VITEST_INLINE_CODE_CACHE=1"
 # warmup: fills fsModuleCache and the persistent caches
-for c in ncc ncc_icc; do v=envs_$c; run $c.warm ${!v}; done
+[ -n "${CACHE:-}" ] || for c in ncc ncc_icc; do v=envs_$c; run $c.warm ${!v}; done
 for r in $(seq 1 $ROUNDS); do
   n=${#cfgs[@]}
   for i in $(seq 0 $((n-1))); do c=${cfgs[$(( (i + r) % n ))]}; v=envs_$c; run $c.$r ${!v}; done
