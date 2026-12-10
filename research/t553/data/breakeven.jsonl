@@ -1,0 +1,7 @@
+{"size":256,"plain_us":33.9,"cache_us":42.5}
+{"size":1024,"plain_us":54.3,"cache_us":45.4}
+{"size":2048,"plain_us":81.6,"cache_us":68.2}
+{"size":4096,"plain_us":171.7,"cache_us":96.9}
+{"size":8192,"plain_us":257.2,"cache_us":114.7}
+{"size":16384,"plain_us":427.2,"cache_us":103.9}
+{"size":65536,"plain_us":1711.1,"cache_us":300.1}

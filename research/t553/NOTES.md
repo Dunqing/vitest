@@ -98,3 +98,25 @@ Preact/Umbraco.UI browser mode, large inlined sources): -6% CPU with t551's equi
 
 Not tested: Vitest's own test suites against the prototype beyond test/unit forks (passed), threads
 pool, coverage-istanbul runs, Node < 22.8 fallback (guarded by `?.`).
+
+## 6. Size threshold (follow-up, prototype 108adfada)
+
+Inlined module sizes in one `test/unit --project forks` run (`VITEST_INLINE_CODE_CACHE_SIZES`):
+768 modules, 2.4 MB; median 650 B, p90 7.0 KB, p99 41.7 KB; modules ≥4 KB are 15% of modules
+and 74% of bytes.
+
+test/unit forks, 7 interleaved rounds, warm caches, CPU median [range] vs NCC alone:
+NCC 48.23 [45.44-53.39]; inline cache, no threshold 48.93 (+1.5%); 4 KB 50.06 (+3.8%);
+16 KB 49.61 (+2.9%). All within the suite's ±7% spread: this suite can't resolve the effect.
+
+Microbenchmark (`breakeven.mjs`): fresh process per sample, 50 distinct modules, compile + run,
+median of 9, µs per module, plain vs cache (sha1 + read + cachedData):
+256 B 34 vs 43; 1 KB 54 vs 45; 2 KB 82 vs 68; 4 KB 172 vs 97; 8 KB 257 vs 115;
+16 KB 427 vs 104; 64 KB 1711 vs 300. Break-even ≈1 KB; below it the loss is ≤10 µs/module.
+Not included: the one-time `createCachedData` + write on a miss.
+
+Conclusion: a ~1-2 KB threshold removes the only measured per-module loss; on test/unit the
+expected net effect is ~40 ms of 48 s CPU (0.1%), so "no detectable downside" there, and the gain
+grows with inlined code size (fixture -11%, native-dom -6%). Default on wherever Node's compile
+cache is on, with a 2 KB threshold, is supportable; always-on (outside NCC's gating) is not, for
+the coverage and macOS/Windows reasons in section 5.
