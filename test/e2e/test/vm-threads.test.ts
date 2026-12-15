@@ -1104,3 +1104,46 @@ test.for(['vmThreads', 'vmForks'] as const)(
     expect(Object.keys(testTree()).length).toBe(8)
   },
 )
+
+// libraries such as next/dist/server/require-hook.js wrap
+// `Module.prototype.require`, which used to throw in vm pools because the
+// shim defined it as a getter calling `createRequire(this.id)`
+test.for(['vmThreads', 'vmForks'] as const)(
+  '%s supports wrapping Module.prototype.require',
+  async (pool) => {
+    const { stderr, exitCode } = await runInlineTests(
+      {
+        'node_modules/require-hook/package.json': JSON.stringify({
+          name: 'require-hook',
+          main: 'index.js',
+        }),
+        'node_modules/require-hook/index.js': `
+          'use strict'
+          const mod = require('module')
+          const originalRequire = mod.prototype.require
+          const requests = []
+          mod.prototype.require = function (request) {
+            requests.push(request)
+            return originalRequire.call(this, request)
+          }
+          exports.requests = requests
+          exports.dep = require('./dep.js')
+        `,
+        'node_modules/require-hook/dep.js': `module.exports = 'dep'`,
+        'basic.test.js': `
+          import { expect, test } from 'vitest'
+          import { dep, requests } from 'require-hook'
+
+          test('the wrapper sees requires from CommonJS modules', () => {
+            expect(dep).toBe('dep')
+            expect(requests).toEqual(['./dep.js'])
+          })
+        `,
+      },
+      { pool },
+    )
+
+    expect(stderr).toBe('')
+    expect(exitCode).toBe(0)
+  },
+)

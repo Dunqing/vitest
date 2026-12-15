@@ -84,6 +84,15 @@ export class CommonjsExecutor {
     // oxlint-disable-next-line typescript/no-this-alias
     const executor = this
 
+    const getRequire = (module: NodeJS.Module) => {
+      let require = requiresCache.get(module)
+      if (!require) {
+        require = executor.createRequire(module.id)
+        requiresCache.set(module, require)
+      }
+      return require
+    }
+
     this.Module = class Module {
       exports: any
       isPreloading = false
@@ -105,15 +114,10 @@ export class CommonjsExecutor {
         this.parent = parent
       }
 
-      get require() {
-        const require = requiresCache.get(this)
-        if (require) {
-          return require
-        }
-
-        const _require = Module.createRequire(this.id)
-        requiresCache.set(this, _require)
-        return _require
+      // a method like in Node.js, so libraries can read and wrap
+      // `Module.prototype.require` (a getter threw for the prototype's undefined id)
+      require(id: string) {
+        return getRequire(this)(id)
       }
 
       static getSourceMapsSupport = () => ({
@@ -164,9 +168,16 @@ export class CommonjsExecutor {
         }
         const fn = script.runInContext(executor.context)
         const __dirname = dirname(filename)
+        // like in Node.js, the module's own `require` calls `module.require`,
+        // so wrappers of `Module.prototype.require` see its requires
+        const moduleRequire = getRequire(this)
+        const require = ((id: string) => this.require(id)) as NodeJS.Require
+        for (const key of ['resolve', 'extensions', 'main', 'cache']) {
+          Object.defineProperty(require, key, Object.getOwnPropertyDescriptor(moduleRequire, key)!)
+        }
         executor.requireCache.set(filename, this)
         try {
-          fn.call(this.exports, this.exports, this.require, this, filename, __dirname)
+          fn.call(this.exports, this.exports, require, this, filename, __dirname)
           return this.exports
         } finally {
           this.loaded = true
