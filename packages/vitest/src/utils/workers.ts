@@ -3,14 +3,23 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { availableParallelism, platform } from 'node:os'
 
 export function getDefaultMaxWorkers(watch: boolean): number {
-  const count = availableParallelism()
+  return computeDefaultMaxWorkers(
+    watch,
+    availableParallelism(),
+    watch ? undefined : getPerformanceCoreCount(),
+  )
+}
+
+export function computeDefaultMaxWorkers(
+  watch: boolean,
+  count: number,
+  performanceCores?: number,
+): number {
   if (watch) {
     return Math.max(Math.floor(count / 2), 1)
   }
-  // On hybrid CPUs, workers beyond the performance cores run on
-  // efficiency cores and slow down every file they get.
-  const performanceCores = getPerformanceCoreCount() ?? count
-  return Math.max(Math.min(count - 1, performanceCores), 1)
+  // On hybrid CPUs, workers beyond the performance cores run on slower efficiency cores
+  return Math.max(Math.min(count - 1, performanceCores ?? count), 1)
 }
 
 export function resolveMaxWorkers(value: number | string): number {
@@ -27,7 +36,7 @@ export function resolveMaxWorkers(value: number | string): number {
  * (Apple silicon, Intel P/E cores, Arm big.LITTLE).
  * Returns `undefined` when all cores are of one type or the type can't be detected.
  */
-export function getPerformanceCoreCount(): number | undefined {
+function getPerformanceCoreCount(): number | undefined {
   try {
     switch (platform()) {
       case 'darwin':
@@ -40,14 +49,17 @@ export function getPerformanceCoreCount(): number | undefined {
 }
 
 function getDarwinPerformanceCores(): number | undefined {
-  const [levels, cpus] = execFileSync(
-    'sysctl',
-    ['-n', 'hw.nperflevels', 'hw.perflevel0.logicalcpu'],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 1000 },
+  return parsePerfLevels(
+    execFileSync('sysctl', ['-n', 'hw.nperflevels', 'hw.perflevel0.logicalcpu'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 1000,
+    }),
   )
-    .trim()
-    .split('\n')
-    .map(Number)
+}
+
+export function parsePerfLevels(output: string): number | undefined {
+  const [levels, cpus] = output.trim().split('\n').map(Number)
   return levels > 1 && cpus > 0 ? cpus : undefined
 }
 
@@ -69,6 +81,10 @@ function getLinuxPerformanceCores(): number | undefined {
         return []
       }
     })
+  return countFastestCpus(capacities)
+}
+
+export function countFastestCpus(capacities: number[]): number | undefined {
   const max = Math.max(...capacities)
   const fastest = capacities.filter((capacity) => capacity === max).length
   return fastest > 0 && fastest < capacities.length ? fastest : undefined

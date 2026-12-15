@@ -1,73 +1,18 @@
 import { describe, expect, test, vi } from 'vitest'
 import * as testUtils from '#test-utils'
 import {
-  getDefaultMaxWorkers,
-  getPerformanceCoreCount,
+  computeDefaultMaxWorkers,
+  countFastestCpus,
   parseCpuList,
+  parsePerfLevels,
   resolveMaxWorkers,
 } from '../../../packages/vitest/src/utils/workers.js'
-
-const host = vi.hoisted(() => ({
-  platform: 'linux' as string,
-  sysctl: undefined as string | undefined,
-  files: {} as Record<string, string>,
-}))
 
 vi.mock(import('node:os'), async (importOriginal) => {
   const os = await importOriginal()
   const availableParallelism = () => 10
-  const platform = () => host.platform as NodeJS.Platform
-  return {
-    ...os,
-    availableParallelism,
-    platform,
-    default: { ...os.default, availableParallelism, platform },
-  }
+  return { ...os, availableParallelism, default: { ...os.default, availableParallelism } }
 })
-
-vi.mock(import('node:child_process'), async (importOriginal) => {
-  const cp = await importOriginal()
-  const execFileSync = (() => {
-    if (host.sysctl === undefined) {
-      throw new Error('sysctl failed')
-    }
-    return host.sysctl
-  }) as typeof cp.execFileSync
-  return { ...cp, execFileSync, default: { ...cp.default, execFileSync } }
-})
-
-vi.mock(import('node:fs'), async (importOriginal) => {
-  const fs = await importOriginal()
-  const readFileSync = ((path: string) => {
-    if (!(path in host.files)) {
-      throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' })
-    }
-    return host.files[path]
-  }) as typeof fs.readFileSync
-  const readdirSync = (() =>
-    Object.keys(host.files)
-      .map((path) => /^\/sys\/devices\/system\/cpu\/(cpu\d+)\//.exec(path)?.[1])
-      .filter(Boolean)) as unknown as typeof fs.readdirSync
-  return { ...fs, readFileSync, readdirSync, default: { ...fs.default, readFileSync, readdirSync } }
-})
-
-function setHost(
-  platform: string,
-  options: { sysctl?: string; files?: Record<string, string> } = {},
-) {
-  host.platform = platform
-  host.sysctl = options.sysctl
-  host.files = options.files ?? {}
-}
-
-function cpuCapacities(...capacities: number[]) {
-  return Object.fromEntries(
-    capacities.map((capacity, i) => [
-      `/sys/devices/system/cpu/cpu${i}/cpu_capacity`,
-      `${capacity}\n`,
-    ]),
-  )
-}
 
 describe('workers util', () => {
   test('percent=50% should return 5', () => {
@@ -88,54 +33,27 @@ describe('workers util', () => {
   })
 
   test('default leaves one core free, half in watch mode', () => {
-    setHost('linux')
-    expect(getDefaultMaxWorkers(false)).toBe(9)
-    expect(getDefaultMaxWorkers(true)).toBe(5)
+    expect(computeDefaultMaxWorkers(false, 10)).toBe(9)
+    expect(computeDefaultMaxWorkers(true, 10)).toBe(5)
   })
 
   test('default stays on performance cores of a hybrid CPU', () => {
-    setHost('darwin', { sysctl: '2\n6\n' })
-    expect(getPerformanceCoreCount()).toBe(6)
-    expect(getDefaultMaxWorkers(false)).toBe(6)
-    expect(getDefaultMaxWorkers(true)).toBe(5)
+    expect(computeDefaultMaxWorkers(false, 16, 12)).toBe(12)
+    expect(computeDefaultMaxWorkers(false, 10, 12)).toBe(9)
+    expect(computeDefaultMaxWorkers(false, 2, 1)).toBe(1)
+    expect(computeDefaultMaxWorkers(true, 16, 12)).toBe(8)
   })
 
-  test('performance cores above available parallelism keep the default', () => {
-    setHost('darwin', { sysctl: '2\n12\n' })
-    expect(getDefaultMaxWorkers(false)).toBe(9)
+  test('parsePerfLevels', () => {
+    expect(parsePerfLevels('2\n12\n')).toBe(12)
+    expect(parsePerfLevels('1\n8\n')).toBeUndefined()
+    expect(parsePerfLevels('')).toBeUndefined()
   })
 
-  test('macOS with one core type or no sysctl keeps the default', () => {
-    setHost('darwin', { sysctl: '1\n10\n' })
-    expect(getPerformanceCoreCount()).toBeUndefined()
-    expect(getDefaultMaxWorkers(false)).toBe(9)
-    setHost('darwin')
-    expect(getPerformanceCoreCount()).toBeUndefined()
-    expect(getDefaultMaxWorkers(false)).toBe(9)
-  })
-
-  test('linux reads Intel hybrid core PMU', () => {
-    setHost('linux', {
-      files: { '/sys/devices/cpu_core/cpus': '0-11\n', '/sys/devices/cpu_atom/cpus': '12-19\n' },
-    })
-    expect(getPerformanceCoreCount()).toBe(12)
-    expect(getDefaultMaxWorkers(false)).toBe(9)
-    setHost('linux', { files: { '/sys/devices/cpu_core/cpus': '0-3\n' } })
-    expect(getDefaultMaxWorkers(false)).toBe(4)
-  })
-
-  test('linux reads cpu_capacity of Arm big.LITTLE', () => {
-    setHost('linux', { files: cpuCapacities(1024, 1024, 1024, 1024, 446, 446, 446, 446, 446, 446) })
-    expect(getPerformanceCoreCount()).toBe(4)
-    expect(getDefaultMaxWorkers(false)).toBe(4)
-    setHost('linux', { files: cpuCapacities(1024, 1024, 1024, 1024) })
-    expect(getPerformanceCoreCount()).toBeUndefined()
-  })
-
-  test('other platforms keep the default', () => {
-    setHost('win32')
-    expect(getPerformanceCoreCount()).toBeUndefined()
-    expect(getDefaultMaxWorkers(false)).toBe(9)
+  test('countFastestCpus', () => {
+    expect(countFastestCpus([1024, 1024, 446, 446, 446])).toBe(2)
+    expect(countFastestCpus([1024, 1024])).toBeUndefined()
+    expect(countFastestCpus([])).toBeUndefined()
   })
 
   test('parseCpuList', () => {
