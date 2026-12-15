@@ -1456,8 +1456,8 @@ export interface ResolvedConfig extends Omit<
 
   /**
    * Whether the user set each option (in a config file, on the command line,
-   * or through `VITEST_MAX_WORKERS` for `maxWorkers`), as opposed to Vitest
-   * filling in its default. A project also counts options set in the root
+   * or through `VITEST_MAX_WORKERS` and `VITEST_FS_MODULE_CACHE`), as opposed
+   * to Vitest filling in its default. A project also counts options set in the root
    * config that it inherits.
    */
   providedOptions: {

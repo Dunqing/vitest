@@ -427,6 +427,7 @@ export function resolveTestConfig(
   if (!fileParallelism) {
     // ignore user config, parallelism cannot be implemented without limiting workers
     resolved.maxWorkers = 1
+    resolved.providedOptions.maxWorkers = true
   }
 
   if (resolved.maxConcurrency === 0) {
@@ -750,6 +751,7 @@ export function resolveTestConfig(
     logger.deprecate('`browser.isolate` is deprecated. Use the top-level `isolate` option instead.')
     if (options.isolate === undefined) {
       resolved.isolate = browserIsolate
+      resolved.providedOptions.isolate = true
     }
   }
 

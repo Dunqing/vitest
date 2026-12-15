@@ -1200,6 +1200,14 @@ function cloneProjectConfigForBrowserInstance(
           : maxWorkers != null
             ? resolveMaxWorkers(maxWorkers)
             : clonedConfig.maxWorkers,
+      providedOptions: {
+        ...clonedConfig.providedOptions,
+        maxWorkers:
+          clonedConfig.providedOptions.maxWorkers ||
+          fileParallelism === false ||
+          maxWorkers != null,
+        isolate: clonedConfig.providedOptions.isolate || overrideConfig.isolate != null,
+      },
       browser: {
         ...parentConfig.browser,
         locators: locators

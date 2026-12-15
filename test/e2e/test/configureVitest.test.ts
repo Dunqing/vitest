@@ -393,6 +393,7 @@ test('providedOptions tells a user-set maxWorkers from the default', async () =>
     configValue: TestUserConfig = {},
     env: Record<string, string> = {},
   ) {
+    vi.stubEnv('VITEST_MAX_WORKERS', '')
     for (const [name, value] of Object.entries(env)) {
       vi.stubEnv(name, value)
     }
@@ -426,9 +427,26 @@ test('providedOptions tells a user-set maxWorkers from the default', async () =>
     default: true,
     explicit: true,
   })
+
+  const browser = {
+    enabled: true,
+    provider: playwright(),
+    instances: [
+      { browser: 'chromium' as const, name: 'default-instance' },
+      { browser: 'firefox' as const, name: 'explicit-instance', maxWorkers: 2 },
+    ],
+  }
+  expect(await provided({}, { browser })).toEqual({
+    'default-instance': false,
+    'explicit-instance': true,
+  })
+  expect(await provided({}, { fileParallelism: false })).toEqual({ root: true })
 })
 
 test('providedOptions of a project sharing the root Vite server ignores root defaults', async () => {
+  vi.stubEnv('VITEST_MAX_WORKERS', '')
+  vi.stubEnv('VITEST_FS_MODULE_CACHE', '')
+  onTestFinished(() => vi.unstubAllEnvs())
   const seen: TestProject['config']['providedOptions'][] = []
   await vitest(
     {},
@@ -454,6 +472,36 @@ test('providedOptions of a project sharing the root Vite server ignores root def
       maxWorkers: false,
     },
   ])
+})
+
+test('providedOptions records browser.isolate and browser instance options', async () => {
+  async function isolateProvided(browser: Record<string, unknown>) {
+    const seen: boolean[] = []
+    await vitest(
+      {},
+      { browser: { enabled: true, provider: playwright(), ...browser } as any },
+      {
+        plugins: [
+          {
+            name: 'record-provided-options',
+            configureVitest({ project }) {
+              seen.push(project.config.providedOptions.isolate)
+            },
+          },
+        ],
+      },
+    )
+    return seen
+  }
+
+  expect(await isolateProvided({ isolate: false, instances: [{ browser: 'chromium' }] })).toEqual([
+    true,
+  ])
+  expect(
+    await isolateProvided({
+      instances: [{ browser: 'chromium' }, { browser: 'firefox', isolate: false }],
+    }),
+  ).toEqual([false, true])
 })
 
 async function throws(cliOptions: TestUserConfig) {
