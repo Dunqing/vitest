@@ -1,7 +1,7 @@
 import type { ViteUserConfig } from 'vitest/config'
 import type { TestProject, TestUserConfig, VitestOptions } from 'vitest/node'
 import { playwright } from '@vitest/browser-playwright'
-import { expect, onTestFinished, test } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import { createVitest } from 'vitest/node'
 
 async function vitest(
@@ -385,6 +385,75 @@ test("can access project's browser.instances[].browser", async () => {
       },
     ]
   `)
+})
+
+test('providedOptions tells a user-set maxWorkers from the default', async () => {
+  async function provided(
+    cliOptions: TestUserConfig,
+    configValue: TestUserConfig = {},
+    env: Record<string, string> = {},
+  ) {
+    for (const [name, value] of Object.entries(env)) {
+      vi.stubEnv(name, value)
+    }
+    const seen: Record<string, boolean> = {}
+    const plugin = {
+      name: 'record-provided-options',
+      configureVitest({ project }: { project: TestProject }) {
+        seen[project.name || 'root'] = project.config.providedOptions.maxWorkers
+      },
+    }
+    try {
+      await vitest(cliOptions, configValue, { plugins: [plugin] })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    return seen
+  }
+
+  expect(await provided({})).toEqual({ root: false })
+  expect(await provided({ maxWorkers: 2 })).toEqual({ root: true })
+  expect(await provided({}, { maxWorkers: 2 })).toEqual({ root: true })
+  expect(await provided({}, {}, { VITEST_MAX_WORKERS: '2' })).toEqual({ root: true })
+
+  const projects = [{ test: { name: 'default' } }, { test: { name: 'explicit', maxWorkers: 2 } }]
+  expect(await provided({}, { projects })).toEqual({ default: false, explicit: true })
+  expect(await provided({ maxWorkers: 3 }, { projects })).toEqual({
+    default: true,
+    explicit: true,
+  })
+  expect(await provided({}, { maxWorkers: 3, projects })).toEqual({
+    default: true,
+    explicit: true,
+  })
+})
+
+test('providedOptions of a project sharing the root Vite server ignores root defaults', async () => {
+  const seen: TestProject['config']['providedOptions'][] = []
+  await vitest(
+    {},
+    { isolate: false, projects: [{ test: { name: 'inline' } }] },
+    {
+      plugins: [
+        {
+          name: 'record-provided-options',
+          configureVitest({ project }) {
+            seen.push(project.config.providedOptions)
+          },
+        },
+      ],
+    },
+  )
+  expect(seen).toEqual([
+    {
+      pool: false,
+      isolate: true,
+      environment: false,
+      fsModuleCache: false,
+      silent: false,
+      maxWorkers: false,
+    },
+  ])
 })
 
 async function throws(cliOptions: TestUserConfig) {

@@ -219,8 +219,11 @@ export function resolveTestConfig(
   // provenance must be captured from the raw options BEFORE `configDefaults`
   // is merged in - the merged object cannot distinguish a default from a
   // user-provided value; `viteConfig.test` is not resolved yet at this point,
-  // the call sites assign the resolved config to it after this function returns
-  const providedOptions = captureProvidedOptions(options, viteConfig.test as UserConfig | undefined)
+  // the call sites assign the resolved config to it after this function returns.
+  // The exception is a project sharing its parent's Vite server: there it is the
+  // parent's resolved config, and `options` already holds the parent's raw options
+  const rawViteTest = viteConfig.test === globalConfig ? undefined : viteConfig.test
+  const providedOptions = captureProvidedOptions(options, rawViteTest as UserConfig | undefined)
 
   const resolved = deepMerge({}, configDefaults, options) as ResolvedConfig
   resolved.root = viteConfig.root

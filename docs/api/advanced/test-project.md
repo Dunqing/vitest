@@ -94,6 +94,23 @@ vitest.config === vitest.projects[0].globalConfig
 
 This is the project's resolved test config.
 
+Resolved options always hold a value, even when the user didn't set them. To tell an option the user chose from a default Vitest filled in, check `config.providedOptions` <Version>5.2.0</Version>. It records `pool`, `isolate`, `environment`, `fsModuleCache`, `silent` and `maxWorkers`, set from the command line, a config file (including the root config a project inherits from) or, for `maxWorkers`, the `VITEST_MAX_WORKERS` environment variable:
+
+```ts
+export default defineConfig({
+  plugins: [
+    {
+      name: 'cap-workers',
+      configureVitest({ project }) {
+        if (!project.config.providedOptions.maxWorkers) {
+          project.config.maxWorkers = Math.min(project.config.maxWorkers, 4)
+        }
+      },
+    },
+  ],
+})
+```
+
 ## hash <Version>3.2.0</Version> {#hash}
 
 The unique hash of this project. This value is consistent between the reruns.

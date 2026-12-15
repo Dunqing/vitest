@@ -1455,10 +1455,10 @@ export interface ResolvedConfig extends Omit<
   }
 
   /**
-   * Options that were explicitly provided by the user, as opposed to resolved
-   * defaults. Used by diagnostics to avoid suggesting changes to options the
-   * user chose deliberately.
-   * @internal
+   * Whether the user set each option (in a config file, on the command line,
+   * or through `VITEST_MAX_WORKERS` for `maxWorkers`), as opposed to Vitest
+   * filling in its default. A project also counts options set in the root
+   * config that it inherits.
    */
   providedOptions: {
     pool: boolean
