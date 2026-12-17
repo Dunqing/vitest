@@ -6,7 +6,7 @@ import type { PoolTask } from './pools/types'
 import type { TestProject } from './project'
 import type { TestSpecification } from './test-specification'
 import type { ResolvedConfig } from './types/config'
-import { existsSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import * as nodeos from 'node:os'
 import process from 'node:process'
 import { isatty } from 'node:tty'
@@ -43,6 +43,45 @@ export function getFilePoolName(project: TestProject): ResolvedConfig['pool'] {
     return 'browser'
   }
   return project.config.pool
+}
+
+let resolveCacheRuns = 0
+const resolveCacheFiles = new WeakMap<TestProject, string>()
+
+/**
+ * The file isolated forks and threads share Node's resolution results through
+ * (runtime/workers/resolveCache.ts), or `undefined` to leave the cache off.
+ * Each run gets a new file, so a watch-mode rerun doesn't reuse resolutions made
+ * before a change; the previous one is removed.
+ * Why: isolated workers repeat the same resolutions in every file; the cache cut
+ * VueUse's forks wall time by 4-8% on top of #12135 (Dunqing/native-dom board
+ * task t844).
+ */
+function resolveCacheFile(
+  project: TestProject,
+  env: Partial<NodeJS.ProcessEnv>,
+  execArgv: string[],
+): string | undefined {
+  const previous = resolveCacheFiles.get(project)
+  if (previous) {
+    rmSync(previous, { force: true })
+    resolveCacheFiles.delete(project)
+  }
+  if (
+    env.VITEST_RESOLVE_CACHE === '0' ||
+    !['forks', 'threads'].includes(getFilePoolName(project)) ||
+    !project.config.isolate ||
+    // a --loader's async hooks run below the cache's hook, and their answers may vary
+    // per test file (module mocking loaders)
+    [...execArgv, ...(env.NODE_OPTIONS?.split(/\s+/) ?? [])].some((arg) =>
+      /^--(experimental-)?loader\b/.test(arg),
+    )
+  ) {
+    return undefined
+  }
+  const file = resolve(project.tmpDir, `resolve-cache-${++resolveCacheRuns}.json`)
+  resolveCacheFiles.set(project, file)
+  return file
 }
 
 export function createPool(ctx: Vitest): ProcessPool {
@@ -159,16 +198,9 @@ export function createPool(ctx: Vitest): ProcessPool {
         if (!execArgv) {
           const conditions = resolveConditions(project)
           execArgv = [...options.execArgv, ...conditions, ...project.config.execArgv]
-          // PROTOTYPE (t835): per-run resolution cache for isolated forks and threads,
-          // preloaded with --import so it covers the worker entry's static graph too
-          // (runtime/workers/resolveCache.ts). The file is per run: project.tmpDir is
-          // removed when the run closes.
-          if (
-            process.env.VITEST_RESOLVE_CACHE !== '0' &&
-            ['forks', 'threads'].includes(getFilePoolName(project)) &&
-            project.config.isolate
-          ) {
-            env.VITEST_INTERNAL_RESOLVE_CACHE = resolve(project.tmpDir, 'resolve-cache.json')
+          const resolveCache = resolveCacheFile(project, env, execArgv)
+          if (resolveCache) {
+            env.VITEST_INTERNAL_RESOLVE_CACHE = resolveCache
             execArgv.push(
               `--import=${pathToFileURL(resolve(distDir, 'workers/resolveCache.js')).href}`,
             )
