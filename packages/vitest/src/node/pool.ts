@@ -133,7 +133,9 @@ export function createPool(ctx: Vitest): ProcessPool {
           const compileCacheDir = join(project.tmpDir, 'compile-cache')
           if (
             process.platform === 'linux' &&
-            getFilePoolName(project) === 'forks' &&
+            // t835: also threads; a worker thread's `env` option turns Node's compile
+            // cache on for that thread (checked on Node 22.23.5)
+            ['forks', 'threads'].includes(getFilePoolName(project)) &&
             project.config.isolate &&
             !env.NODE_COMPILE_CACHE &&
             !env.NODE_DISABLE_COMPILE_CACHE &&
@@ -335,7 +337,7 @@ function getMemoryLimit(config: ResolvedConfig, pool: string) {
 function countForksFiles(specs: TestSpecification[]) {
   const counts = new Map<TestProject, number>()
   for (const spec of specs) {
-    if (spec.pool === 'forks') {
+    if (spec.pool === 'forks' || spec.pool === 'threads') {
       counts.set(spec.project, (counts.get(spec.project) ?? 0) + 1)
     }
   }
