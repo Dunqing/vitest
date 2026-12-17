@@ -4,6 +4,7 @@
 // boolean check when off.
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { performance } from 'node:perf_hooks'
+import { threadId } from 'node:worker_threads'
 
 // /home/user/t835/switch.json ({ "trace": dir, "prof": dir }) also turns it on,
 // for pools whose workers don't inherit the harness's environment.
@@ -99,7 +100,7 @@ export function t835Flush(): void {
   const t = current
   current = undefined
   const out: Record<string, unknown> = {
-    pid: process.pid,
+    pid: `${process.pid}-${threadId}`,
     file: t.file,
     start: round(t.start),
     end: round(t835Now()),
@@ -114,7 +115,7 @@ export function t835Flush(): void {
     out.nodeTiming = performance.nodeTiming.toJSON()
   }
   mkdirSync(dir, { recursive: true })
-  appendFileSync(`${dir}/${process.pid}.jsonl`, `${JSON.stringify(out)}\n`)
+  appendFileSync(`${dir}/${process.pid}-${threadId}.jsonl`, `${JSON.stringify(out)}\n`)
 }
 
 if (dir) {

@@ -6,6 +6,7 @@
 // fork-hook.cjs).
 import fs from 'node:fs'
 import inspector from 'node:inspector'
+import { threadId } from 'node:worker_threads'
 import { t835Switch } from '../moduleRunner/t835Trace'
 
 const dir = process.env.T835_PROF_DIR || t835Switch.prof
@@ -14,7 +15,7 @@ if (dir) {
   // CPU and wall time the process spent before profiling starts: Node's
   // bootstrap and loading this worker entry's module graph
   fs.writeFileSync(
-    `${dir}/w-${process.pid}-start.json`,
+    `${dir}/w-${process.pid}-${threadId}-start.json`,
     JSON.stringify({
       sinceStartMs: performance.now(),
       cpu: process.cpuUsage(),
@@ -34,7 +35,7 @@ if (dir) {
     session.post('Profiler.stop', (err, res) => {
       if (!err && res?.profile) {
         fs.writeFileSync(
-          `${dir}/w-${process.pid}-${chunk++}.cpuprofile`,
+          `${dir}/w-${process.pid}-${threadId}-${chunk++}.cpuprofile`,
           JSON.stringify(res.profile),
         )
       }
