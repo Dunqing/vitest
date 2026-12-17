@@ -1,0 +1,21 @@
+diff --git a/packages/react-query/src/__tests__/useInfiniteQuery.test.tsx b/packages/react-query/src/__tests__/useInfiniteQuery.test.tsx
+index a213a82..c2066db 100644
+--- a/packages/react-query/src/__tests__/useInfiniteQuery.test.tsx
++++ b/packages/react-query/src/__tests__/useInfiniteQuery.test.tsx
+@@ -1,6 +1,6 @@
+ import { createKey, sleep } from '@tanstack/query-test-utils'
+ import { fireEvent, render } from '@testing-library/react'
+-import { createRenderStream } from '@testing-library/react-render-stream'
++import { cleanup as cleanupRRS, createRenderStream } from '@testing-library/react-render-stream'
+ import * as React from 'react'
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import {
+@@ -12,6 +12,8 @@ import {
+   useInfiniteQuery,
+ } from '..'
+ import { renderWithClient, setActTimeout } from './utils'
++
++afterEach(() => cleanupRRS())
+ import type { Mock } from 'vitest'
+ import type {
+   InfiniteData,

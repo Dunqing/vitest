@@ -1,0 +1,2 @@
+contexts(files) 24  resolve calls 12711 (530/file)  resolve ms 402 (16.7 ms/file)  CJS modules compiled+run 8879 (370/file)
+top CJS packages (module loads per file): aria-query 262, @testing-library/dom 24, jsdom 19, pretty-format 10, dom-accessibility-api 8, react-dom 5, expect-type 4, @testing-library/react 4, react 4, @babel/helper-validator-identifier 3, rrweb-cssom 2, react-is 2
