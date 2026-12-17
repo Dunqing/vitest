@@ -1,9 +1,9 @@
-// A resolution cache for the modules Node loads in isolated forks and threads,
+// A resolution cache for the modules Node loads in isolated forks,
 // shared by a run's workers through one file. The pool preloads this module with
 // --import (see `resolveCacheFile` in node/pool.ts), so it also covers the worker
 // entry's own static graph.
 //
-// Why: each isolated worker starts with an empty Node module cache, so it resolves
+// Why: each isolated fork starts with an empty Node module cache, so it resolves
 // Vitest's own runtime and every externalized dependency again: package.json
 // lookups, exports maps, stat and realpath calls. Profiles of isolated forks put
 // Node's ESM and CommonJS resolution at 10% (VueUse, native-dom) to 18% (VueUse,
@@ -30,7 +30,6 @@ import module from 'node:module'
 import { dirname } from 'node:path'
 // node:timers, not the globals, which a test environment can replace with its window's
 import { clearTimeout, setTimeout } from 'node:timers'
-import { threadId } from 'node:worker_threads'
 
 type CacheEntry = [url: string, format: string]
 
@@ -62,8 +61,7 @@ if (file && typeof module.registerHooks === 'function') {
     added = undefined
     try {
       mkdirSync(dirname(file), { recursive: true })
-      // threads of one process share the pid
-      const tmp = `${file}.${process.pid}.${threadId}`
+      const tmp = `${file}.${process.pid}`
       writeFileSync(tmp, JSON.stringify(merged))
       renameSync(tmp, file)
     } catch {}

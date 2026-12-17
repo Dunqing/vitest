@@ -4,12 +4,16 @@ import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { runInlineTests } from '../../test-utils'
 
-// Isolated workers share Node's resolution results through a file in the project's
-// tmpDir (runtime/workers/resolveCache.ts). These fixtures load dependencies through
-// Node: `helper` is externalized, and its require() calls resolve in the worker.
+// Isolated forks share Node's resolution results through a file in the project's
+// tmpDir (runtime/workers/resolveCache.ts). `helper` is externalized, so the
+// import() and require() calls it makes resolve through Node in the worker.
 const packages = {
-  'node_modules/helper/package.json': JSON.stringify({ name: 'helper', main: 'index.cjs' }),
-  'node_modules/helper/index.cjs': `module.exports = (id) => require(id)`,
+  'node_modules/helper/package.json': JSON.stringify({
+    name: 'helper',
+    exports: { '.': './index.mjs', './require': './require.cjs' },
+  }),
+  'node_modules/helper/index.mjs': `export default async (id) => (await import(id)).default`,
+  'node_modules/helper/require.cjs': `module.exports = (id) => require(id)`,
   'node_modules/inner/package.json': JSON.stringify({
     name: 'inner',
     exports: { custom: './custom.cjs', default: './default.cjs' },
@@ -52,38 +56,36 @@ function cacheEntries(tmpDir: string): [string, string][] {
     return []
   }
   return readdirSync(tmpDir)
-    .filter((file) => /^resolve-cache-\d+\.json$/.test(file))
+    .filter((file) => /^resolve-cache(-\d+)?\.json$/.test(file))
     .flatMap((file) =>
       Object.values<[string, string]>(JSON.parse(readFileSync(join(tmpDir, file), 'utf8'))),
     )
 }
 
-test.for(['forks', 'threads'] as const)(
-  '%s workers share node_modules resolutions',
-  async (pool) => {
-    const result = await runInlineTests(
-      {
-        ...packages,
-        'a.test.js': probe('a', `task.meta.value = load('inner')`),
-        'b.test.js': probe('b', `task.meta.value = load('inner')`),
-      },
-      { pool, maxWorkers: 1, watch: true },
-    )
+test('isolated forks share node_modules resolutions', async () => {
+  const result = await runInlineTests(
+    {
+      ...packages,
+      'a.test.js': probe('a', `task.meta.value = await load('inner')`),
+      'b.test.js': probe('b', `task.meta.value = await load('inner')`),
+    },
+    { pool: 'forks', maxWorkers: 1, watch: true },
+  )
 
-    expect(result.stderr).toBe('')
-    expect(probeResults(result.results)).toEqual(['default', 'default'])
-    const urls = cacheEntries(result.ctx!.projects[0].tmpDir).map(([url]) => url)
-    expect(urls.some((url) => url.endsWith('/node_modules/inner/default.cjs'))).toBe(true)
-    // only results under node_modules
-    expect(urls.filter((url) => !url.includes('/node_modules/'))).toEqual([])
-  },
-)
+  expect(result.stderr).toBe('')
+  expect(probeResults(result.results)).toEqual(['default', 'default'])
+  const urls = cacheEntries(result.ctx!.projects[0].tmpDir).map(([url]) => url)
+  expect(urls.some((url) => url.endsWith('/node_modules/inner/default.cjs'))).toBe(true)
+  // only results under node_modules
+  expect(urls.filter((url) => !url.includes('/node_modules/'))).toEqual([])
+})
 
 test('each project resolves with its own conditions', async () => {
   const { stderr, results } = await runInlineTests({
     ...packages,
     'vitest.config.js': `export default {
       test: {
+        pool: 'forks',
         maxWorkers: 1,
         projects: [
           { test: { name: 'custom', execArgv: ['--conditions=custom'], include: ['custom.test.js'] } },
@@ -91,8 +93,8 @@ test('each project resolves with its own conditions', async () => {
         ],
       },
     }`,
-    'custom.test.js': probe('custom', `task.meta.value = load('inner')`),
-    'default.test.js': probe('default', `task.meta.value = load('inner')`),
+    'custom.test.js': probe('custom', `task.meta.value = await load('inner')`),
+    'default.test.js': probe('default', `task.meta.value = await load('inner')`),
   })
 
   expect(stderr).toBe('')
@@ -100,25 +102,22 @@ test('each project resolves with its own conditions', async () => {
 })
 
 test('a test that patches Module._resolveFilename gets its own answers, and other files do not', async () => {
-  // whichever file runs first, a cached answer would fail the other one
-  const { stderr, results } = await runInlineTests(
-    {
-      ...packages,
-      'patched.test.js': probe(
-        'patched',
-        `
+  // whichever file runs first, a shared answer would fail the other one
+  const requireInner = (patch: boolean) => `
   const { default: Module } = await import('node:module')
+  const { default: load } = await import('helper/require')
   const original = Module._resolveFilename
-  Module._resolveFilename = function (request, ...rest) {
-    return original.call(this, request === 'inner' ? 'inner-alias' : request, ...rest)
-  }
+  ${patch ? '' : '// '}Module._resolveFilename = function (request, ...rest) { return original.call(this, request === 'inner' ? 'inner-alias' : request, ...rest) }
   try {
     task.meta.value = load('inner')
   } finally {
     Module._resolveFilename = original
-  }`,
-      ),
-      'plain.test.js': probe('plain', `task.meta.value = load('inner')`),
+  }`
+  const { stderr, results } = await runInlineTests(
+    {
+      ...packages,
+      'patched.test.js': probe('patched', requireInner(true)),
+      'plain.test.js': probe('plain', requireInner(false)),
     },
     { pool: 'forks', maxWorkers: 1 },
   )
@@ -128,27 +127,27 @@ test('a test that patches Module._resolveFilename gets its own answers, and othe
 })
 
 test('files a test writes outside node_modules are resolved again in every file', async () => {
-  // each file points gen/ at its own main and removes the other's
-  const writeGen = (name: string, other: string) => `
-  const { mkdirSync, rmSync, writeFileSync } = await import('node:fs')
+  // each file gives gen/x.js its own module format; a shared answer would load one as the other
+  const writeGen = (type: string, source: string) => `
+  const { mkdirSync, writeFileSync } = await import('node:fs')
   const { join } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
   const dir = join(import.meta.dirname, 'gen')
   mkdirSync(dir, { recursive: true })
-  rmSync(join(dir, '${other}.cjs'), { force: true })
-  writeFileSync(join(dir, '${name}.cjs'), "module.exports = '${name}'")
-  writeFileSync(join(dir, 'package.json'), JSON.stringify({ main: '${name}.cjs' }))
-  task.meta.value = load(dir)`
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ type: '${type}' }))
+  writeFileSync(join(dir, 'x.js'), ${JSON.stringify(source)})
+  task.meta.value = await load(pathToFileURL(join(dir, 'x.js')).href)`
   const { stderr, results } = await runInlineTests(
     {
       ...packages,
-      'a.test.js': probe('a', writeGen('a', 'b')),
-      'b.test.js': probe('b', writeGen('b', 'a')),
+      'esm.test.js': probe('esm', writeGen('module', `export default 'esm'`)),
+      'cjs.test.js': probe('cjs', writeGen('commonjs', `module.exports = 'cjs'`)),
     },
     { pool: 'forks', maxWorkers: 1 },
   )
 
   expect(stderr).toBe('')
-  expect(probeResults(results)).toEqual(['a', 'b'])
+  expect(probeResults(results)).toEqual(['cjs', 'esm'])
 })
 
 test.for([
@@ -166,8 +165,8 @@ import { test, vi } from 'vitest'
 vi.mock('inner', () => ({ default: 'mocked' }))
 
 test('mocked', async ({ task }) => {
-  // vi.mock replaces the test's import; a dependency's require() still gets the module
-  task.meta.value = inner + ',' + load('inner')
+  // vi.mock replaces the test's import; a dependency's own import() still gets the module
+  task.meta.value = (inner === 'default' ? 'real' : 'mocked') + ',' + (await load('inner'))
   ${hold}
 })
 `,
@@ -192,7 +191,7 @@ test('a watch-mode rerun resolves again', async () => {
   const result = await runInlineTests(
     {
       ...packages,
-      'a.test.js': probe('a', `task.meta.value = load('inner')`),
+      'a.test.js': probe('a', `task.meta.value = await load('inner')`),
     },
     { pool: 'forks', maxWorkers: 1, watch: true },
   )
@@ -208,16 +207,14 @@ test('a watch-mode rerun resolves again', async () => {
     result.ctx!.getModuleSpecifications(file),
   )
   expect(probeResults(testModules)).toEqual(['v2'])
-  expect(
-    cacheEntries(result.ctx!.projects[0].tmpDir).map(([url]) =>
-      url.slice(url.lastIndexOf('/') + 1),
-    ),
-  ).not.toContain('default.cjs')
+  const files = cacheEntries(result.ctx!.projects[0].tmpDir).map(([url]) => url.split('/').pop())
+  expect(files).not.toContain('default.cjs')
 })
 
 test.for([
   ['VITEST_RESOLVE_CACHE=0', { env: { VITEST_RESOLVE_CACHE: '0' } }],
   ['isolate: false', { isolate: false }],
+  ['threads', { pool: 'threads' }],
   ['vmThreads', { pool: 'vmThreads' }],
   [
     '--experimental-loader',
@@ -227,7 +224,7 @@ test.for([
   const result = await runInlineTests(
     {
       ...packages,
-      'a.test.js': probe('a', `task.meta.value = load('inner')`),
+      'a.test.js': probe('a', `task.meta.value = await load('inner')`),
     },
     { pool: 'forks', maxWorkers: 1, watch: true, ...config },
   )

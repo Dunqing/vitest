@@ -49,7 +49,7 @@ let resolveCacheRuns = 0
 const resolveCacheFiles = new WeakMap<TestProject, string>()
 
 /**
- * The file isolated forks and threads share Node's resolution results through
+ * The file isolated forks share Node's resolution results through
  * (runtime/workers/resolveCache.ts), or `undefined` to leave the cache off.
  * Each run gets a new file, so a watch-mode rerun doesn't reuse resolutions made
  * before a change; the previous one is removed.
@@ -69,7 +69,10 @@ function resolveCacheFile(
   }
   if (
     env.VITEST_RESOLVE_CACHE === '0' ||
-    !['forks', 'threads'].includes(getFilePoolName(project)) ||
+    // Threads: no gain over noise on Preact and base-ui-solid, and Element Web's tree peak
+    // PSS rose from 1.6-1.9 GB to about 3.1 GB at startup in 4 of 5 runs (t844), so the
+    // cache stays off there until that is explained.
+    getFilePoolName(project) !== 'forks' ||
     !project.config.isolate ||
     // a --loader's async hooks run below the cache's hook, and their answers may vary
     // per test file (module mocking loaders)
