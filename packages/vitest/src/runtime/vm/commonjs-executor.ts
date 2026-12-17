@@ -2,6 +2,7 @@ import type { CodeCache } from './code-cache'
 import type { FileMap } from './file-map'
 import type { VMSyntheticModule } from './types'
 import { Module as _Module, createRequire, isBuiltin } from 'node:module'
+import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { basename, dirname, extname } from 'pathe'
 import { createV8ModuleWithCacheReset } from './code-cache'
@@ -46,6 +47,12 @@ const requiresCache = new WeakMap<NodeJS.Module, NodeJS.Require>()
 // evaluation has to happen per context. No invalidation is needed because
 // watch mode reruns destroy the worker.
 const cjsScriptCache = new Map<string, vm.Script>()
+
+// `require.resolve` results, shared across vm contexts like `cjsScriptCache`.
+// Passing options to Node's `require.resolve` (we always pass `conditions`)
+// skips Node's own resolve cache, so every context would resolve every
+// `require` call again. Keyed like Node's cache: requiring directory + request.
+const cjsResolveCache = new Map<string, string>()
 
 export class CommonjsExecutor {
   private context: vm.Context
@@ -252,13 +259,25 @@ export class CommonjsExecutor {
 
   public createRequire = (filename: string | URL): NodeJS.Require => {
     const _require = createRequire(filename)
+    const directory = getRequireDirectory(filename)
     const resolve = (id: string, options?: { paths?: string[] }) => {
-      return _require.resolve(id, {
+      const key = options?.paths === undefined ? `${directory}\0${id}` : undefined
+      if (key !== undefined) {
+        const cached = cjsResolveCache.get(key)
+        if (cached !== undefined) {
+          return cached
+        }
+      }
+      const resolved = _require.resolve(id, {
         ...options,
         // Works on Node 22.12+ where _resolveFilename supports conditions.
         // Silently ignored on older Node versions.
         conditions: CommonjsExecutor.getCjsConditions(),
       } as any)
+      if (key !== undefined) {
+        cjsResolveCache.set(key, resolved)
+      }
+      return resolved
     }
     const require = ((id: string) => {
       const resolved = resolve(id)
@@ -511,6 +530,16 @@ export class CommonjsExecutor {
     // TODO: should we wrap module to rethrow context errors?
     return moduleExports
   }
+}
+
+// Node resolves a request relative to the requiring file's directory, and
+// `createRequire` treats a path ending with a separator as that directory.
+function getRequireDirectory(filename: string | URL): string {
+  const path =
+    typeof filename === 'string' && !filename.startsWith('file:')
+      ? filename
+      : fileURLToPath(filename)
+  return /[/\\]$/.test(path) ? path : dirname(path)
 }
 
 // The "module-sync" exports condition (added in Node 22.12/20.19 when

@@ -68,6 +68,64 @@ test.for(['vmThreads', 'vmForks'] as const)(
   },
 )
 
+// both test files run in one worker, so the second one reads cached resolutions
+test.for(['vmThreads', 'vmForks'] as const)(
+  '%s caches CommonJS resolution per requiring directory',
+  async (pool) => {
+    const testFile = `
+    import { unlinkSync, writeFileSync } from 'node:fs'
+    import { createRequire } from 'node:module'
+    import { basename } from 'node:path'
+    import { expect, test } from 'vitest'
+
+    const require = createRequire(import.meta.url)
+
+    test('resolves a request relative to the requiring directory', () => {
+      expect(require('./dep.cjs')).toBe('root')
+      expect(require('./sub/index.cjs')).toBe('sub')
+      expect(createRequire(new URL('./sub/', import.meta.url))('./dep.cjs')).toBe('sub')
+    })
+
+    test('does not cache a failed resolution', () => {
+      const name = './late-' + basename(import.meta.url, '.test.js') + '.cjs'
+      const file = new URL(name, import.meta.url)
+      expect(() => require(name)).toThrow(/Cannot find module/)
+      writeFileSync(file, 'module.exports = "late"')
+      try {
+        expect(require(name)).toBe('late')
+      }
+      finally {
+        unlinkSync(file)
+      }
+    })
+  `
+    const { stderr, testTree } = await runInlineTests(
+      {
+        'dep.cjs': 'module.exports = "root"',
+        'sub/dep.cjs': 'module.exports = "sub"',
+        'sub/index.cjs': 'module.exports = require("./dep.cjs")',
+        'a.test.js': testFile,
+        'b.test.js': testFile,
+      },
+      { pool, maxWorkers: 1 },
+    )
+
+    expect(stderr).toBe('')
+    expect(testTree()).toMatchInlineSnapshot(`
+      {
+        "a.test.js": {
+          "does not cache a failed resolution": "passed",
+          "resolves a request relative to the requiring directory": "passed",
+        },
+        "b.test.js": {
+          "does not cache a failed resolution": "passed",
+          "resolves a request relative to the requiring directory": "passed",
+        },
+      }
+    `)
+  },
+)
+
 // https://github.com/vitest-dev/vitest/issues/12209
 test.for(['vmThreads', 'vmForks'] as const)(
   '%s supports import() inside runtime-generated functions',
