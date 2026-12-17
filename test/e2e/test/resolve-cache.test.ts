@@ -17,7 +17,10 @@ const packages = {
   'node_modules/inner/custom.cjs': `module.exports = 'custom'`,
   'node_modules/inner/default.cjs': `module.exports = 'default'`,
   'node_modules/inner/v2.cjs': `module.exports = 'v2'`,
-  'node_modules/inner-alias/package.json': JSON.stringify({ name: 'inner-alias', main: 'index.cjs' }),
+  'node_modules/inner-alias/package.json': JSON.stringify({
+    name: 'inner-alias',
+    main: 'index.cjs',
+  }),
   'node_modules/inner-alias/index.cjs': `module.exports = 'alias'`,
 }
 
@@ -38,7 +41,9 @@ test('${name}', async ({ task }) => {
 
 function probeResults(modules: readonly TestModule[]) {
   return modules
-    .flatMap((module) => Array.from(module.children.allTests(), (test) => (test.meta() as { value?: string }).value))
+    .flatMap((module) =>
+      Array.from(module.children.allTests(), (test) => (test.meta() as { value?: string }).value),
+    )
     .sort()
 }
 
@@ -48,27 +53,31 @@ function cacheEntries(tmpDir: string): [string, string][] {
   }
   return readdirSync(tmpDir)
     .filter((file) => /^resolve-cache-\d+\.json$/.test(file))
-    .flatMap((file) => Object.values(JSON.parse(readFileSync(join(tmpDir, file), 'utf8'))))
-    as [string, string][]
+    .flatMap((file) =>
+      Object.values<[string, string]>(JSON.parse(readFileSync(join(tmpDir, file), 'utf8'))),
+    )
 }
 
-test.for(['forks', 'threads'] as const)('%s workers share node_modules resolutions', async (pool) => {
-  const result = await runInlineTests(
-    {
-      ...packages,
-      'a.test.js': probe('a', `task.meta.value = load('inner')`),
-      'b.test.js': probe('b', `task.meta.value = load('inner')`),
-    },
-    { pool, maxWorkers: 1, watch: true },
-  )
+test.for(['forks', 'threads'] as const)(
+  '%s workers share node_modules resolutions',
+  async (pool) => {
+    const result = await runInlineTests(
+      {
+        ...packages,
+        'a.test.js': probe('a', `task.meta.value = load('inner')`),
+        'b.test.js': probe('b', `task.meta.value = load('inner')`),
+      },
+      { pool, maxWorkers: 1, watch: true },
+    )
 
-  expect(result.stderr).toBe('')
-  expect(probeResults(result.results)).toEqual(['default', 'default'])
-  const urls = cacheEntries(result.ctx!.projects[0].tmpDir).map(([url]) => url)
-  expect(urls.some((url) => url.endsWith('/node_modules/inner/default.cjs'))).toBe(true)
-  // only results under node_modules
-  expect(urls.filter((url) => !url.includes('/node_modules/'))).toEqual([])
-})
+    expect(result.stderr).toBe('')
+    expect(probeResults(result.results)).toEqual(['default', 'default'])
+    const urls = cacheEntries(result.ctx!.projects[0].tmpDir).map(([url]) => url)
+    expect(urls.some((url) => url.endsWith('/node_modules/inner/default.cjs'))).toBe(true)
+    // only results under node_modules
+    expect(urls.filter((url) => !url.includes('/node_modules/'))).toEqual([])
+  },
+)
 
 test('each project resolves with its own conditions', async () => {
   const { stderr, results } = await runInlineTests({
@@ -195,17 +204,25 @@ test('a watch-mode rerun resolves again', async () => {
   rmSync(join(inner, 'default.cjs'))
 
   const file = result.fs.resolveFile('a.test.js')
-  const { testModules } = await result.ctx!.runTestSpecifications(result.ctx!.getModuleSpecifications(file))
+  const { testModules } = await result.ctx!.runTestSpecifications(
+    result.ctx!.getModuleSpecifications(file),
+  )
   expect(probeResults(testModules)).toEqual(['v2'])
-  expect(cacheEntries(result.ctx!.projects[0].tmpDir).map(([url]) => url.slice(url.lastIndexOf('/') + 1)))
-    .not.toContain('default.cjs')
+  expect(
+    cacheEntries(result.ctx!.projects[0].tmpDir).map(([url]) =>
+      url.slice(url.lastIndexOf('/') + 1),
+    ),
+  ).not.toContain('default.cjs')
 })
 
 test.for([
   ['VITEST_RESOLVE_CACHE=0', { env: { VITEST_RESOLVE_CACHE: '0' } }],
   ['isolate: false', { isolate: false }],
   ['vmThreads', { pool: 'vmThreads' }],
-  ['--experimental-loader', { execArgv: ['--experimental-loader', 'data:text/javascript,export {}'] }],
+  [
+    '--experimental-loader',
+    { execArgv: ['--experimental-loader', 'data:text/javascript,export {}'] },
+  ],
 ] as const)('%s keeps the resolution cache off', async ([, config]) => {
   const result = await runInlineTests(
     {
