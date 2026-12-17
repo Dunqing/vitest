@@ -15,9 +15,23 @@ import { getCachedVitestImport } from './cachedResolver'
 import { unwrapId, VitestModuleEvaluator } from './moduleEvaluator'
 import { VitestMocker } from './moduleMocker'
 import { VitestModuleRunner } from './moduleRunner'
+import { t835Enabled, t835Fetch, t835Now, t835Resolve, t835SetFileGetter } from './t835Trace'
 import { removeQuery } from './utils'
 
 const { readFileSync } = fs
+
+// t835 research trace: source of the last fetch and the sync time spent
+// reading and splitting its fs module cache file
+let t835Src = ''
+let t835ReadMs = 0
+function readCached(tmp: string) {
+  const t0 = t835Enabled ? t835Now() : 0
+  const r = splitSourceMap(readFileSync(tmp, 'utf-8'))
+  if (t835Enabled) {
+    t835ReadMs = t835Now() - t0
+  }
+  return r
+}
 
 export const VITEST_VM_CONTEXT_SYMBOL: string = '__vitest_vm_context__'
 
@@ -43,6 +57,9 @@ export function startVitestModuleRunner(options: ContextModuleRunnerOptions): Vi
   const traces = options.traces
   const state = (): WorkerGlobalState => getSafeWorkerState() || options.state
   const rpc = () => state().rpc
+  if (t835Enabled) {
+    t835SetFileGetter(() => state().filepath)
+  }
 
   // Wall time the worker spends blocked on server round-trips, measured as the
   // union of in-flight intervals: sibling imports await fetches concurrently,
@@ -109,7 +126,14 @@ export function startVitestModuleRunner(options: ContextModuleRunnerOptions): Vi
     if (resolvedIds.has(key)) {
       return resolvedIds.get(key)!
     }
+    const t0 = t835Enabled ? t835Now() : 0
     const resolved = rpc().resolve(id, importer, environment())
+    if (t835Enabled) {
+      resolved.then(
+        () => t835Resolve(t835Now() - t0),
+        () => {},
+      )
+    }
     resolvedIds.set(key, resolved)
     resolved.then(
       (value) => resolvedIds.set(key, value),
@@ -152,134 +176,168 @@ export function startVitestModuleRunner(options: ContextModuleRunnerOptions): Vi
         // a debugger attached to the main process can attach to worker threads too
         return state().config.inspector.openInMainProcess || isInspectorOpen()
       },
-      async fetchModule(id, importer, options) {
-        const resolvingModules = state().resolvingModules
-
-        if (isWindows) {
-          if (id[1] === ':') {
-            // The drive letter is different for whatever reason, we need to normalize it to CWD
-            if (id[0] !== cwd[0] && id[0].toUpperCase() === cwd[0].toUpperCase()) {
-              const isUpperCase = cwd[0].toUpperCase() === cwd[0]
-              id = (isUpperCase ? id[0].toUpperCase() : id[0].toLowerCase()) + id.slice(1)
-            }
-            // always mark absolute windows paths, otherwise Vite will externalize it
-            id = `/@id/${id}`
+      fetchModule: t835Enabled
+        ? async (id, importer, options) => {
+            t835Src = 'other'
+            t835ReadMs = 0
+            const t0 = t835Now()
+            const result: any = await fetchModuleImpl(id, importer, options)
+            const wall = t835Now() - t0
+            const src = result.externalize
+              ? `externalize:${result.type}`
+              : result.cache
+                ? 'cached-flag'
+                : result.mockedModule
+                  ? 'mock'
+                  : t835Src
+            t835Fetch(
+              id,
+              src,
+              typeof result.code === 'string' ? result.code.length : 0,
+              wall,
+              t835ReadMs,
+            )
+            return result
           }
-        }
-
-        const vitest = getCachedVitestImport(id, state)
-        if (vitest) {
-          return vitest
-        }
-
-        // strip _vitest_original query added by importActual so that
-        // the plugin pipeline sees the original import id (e.g. virtual modules' load hook)
-        const isImportActual = id.includes('_vitest_original')
-        if (isImportActual) {
-          id = removeQuery(id, '_vitest_original')
-        }
-
-        const rawId = unwrapId(id)
-        resolvingModules.add(rawId)
-
-        try {
-          if (VitestMocker.pendingIds.length || moduleRunner.mocker.registeringMocks) {
-            await moduleRunner.mocker.resolveMocks()
-          }
-
-          if (!isImportActual) {
-            const resolvedMock = moduleRunner.mocker.getDependencyMockByUrl(id)
-            if (resolvedMock?.type === 'manual' || resolvedMock?.type === 'redirect') {
-              return {
-                code: '',
-                file: null,
-                id: resolvedMock.id,
-                url: resolvedMock.url,
-                invalidate: false,
-                // the module node outlives the test file, so it must not keep the mock factory alive
-                mockedModule: true,
-              }
-            }
-          }
-
-          if (isBuiltin(rawId)) {
-            return { externalize: rawId, type: 'builtin' }
-          }
-
-          if (isBrowserExternal(rawId)) {
-            return { externalize: toBuiltin(rawId), type: 'builtin' }
-          }
-
-          // if module is invalidated, the worker will be recreated,
-          // so cached is always true in a single worker
-          if (!isImportActual && options?.cached) {
-            return { cache: true }
-          }
-
-          // only dependency fetches consult the snapshot: by the time the
-          // first dependency is requested, the entry file is transformed and
-          // its import graph is connected on the server, so the snapshot
-          // actually covers the file's transitive dependencies
-          if (importer != null) {
-            const warm = await trackFetchTime(fetchWarmModules())
-            // the null prototype is not preserved by the IPC serialization, so
-            // ids like "constructor" must not fall through to Object.prototype
-            const warmResult =
-              warm &&
-              (Object.hasOwn(warm, id)
-                ? warm[id]
-                : Object.hasOwn(warm, rawId)
-                  ? warm[rawId]
-                  : undefined)
-            if (warmResult) {
-              if ('tmp' in warmResult) {
-                try {
-                  const { code, sourceMap } = splitSourceMap(readFileSync(warmResult.tmp, 'utf-8'))
-                  return { code, sourceMap, ...warmResult }
-                } catch {
-                  // the tmp file is gone — fall back to a live fetch
-                }
-              } else {
-                return warmResult
-              }
-            }
-          }
-
-          const otelCarrier = traces?.getContextCarrier()
-          const result = await trackFetchTime(
-            rpc().fetch(id, importer, environment(), options, otelCarrier),
-          )
-          if ('cached' in result) {
-            const { code, sourceMap } = splitSourceMap(readFileSync(result.tmp, 'utf-8'))
-            return { code, sourceMap, ...result }
-          }
-          return result
-        } catch (cause: any) {
-          // rethrow vite error if it cannot load the module because it's not resolved
-          if (
-            (typeof cause === 'object' && cause != null && cause.code === 'ERR_LOAD_URL') ||
-            (typeof cause?.message === 'string' && cause.message.includes('Failed to load url')) ||
-            (typeof cause?.message === 'string' && cause.message.startsWith("Cannot find module '"))
-          ) {
-            const error = new Error(
-              `Cannot find ${isBareImport(id) ? 'package' : 'module'} '${id}'${importer ? ` imported from ${importer}` : ''}`,
-              { cause },
-            ) as Error & { code: string }
-            error.code = 'ERR_MODULE_NOT_FOUND'
-            throw error
-          }
-
-          throw cause
-        } finally {
-          resolvingModules.delete(rawId)
-        }
-      },
+        : fetchModuleImpl,
       resolveId,
     },
     getWorkerState: state,
     vm,
     createImportMeta: options.createImportMeta,
   })
+
+  async function fetchModuleImpl(
+    id: string,
+    importer: string | undefined,
+    options: { cached?: boolean } | undefined,
+  ): Promise<any> {
+    const resolvingModules = state().resolvingModules
+
+    if (isWindows) {
+      if (id[1] === ':') {
+        // The drive letter is different for whatever reason, we need to normalize it to CWD
+        if (id[0] !== cwd[0] && id[0].toUpperCase() === cwd[0].toUpperCase()) {
+          const isUpperCase = cwd[0].toUpperCase() === cwd[0]
+          id = (isUpperCase ? id[0].toUpperCase() : id[0].toLowerCase()) + id.slice(1)
+        }
+        // always mark absolute windows paths, otherwise Vite will externalize it
+        id = `/@id/${id}`
+      }
+    }
+
+    const vitest = getCachedVitestImport(id, state)
+    if (vitest) {
+      t835Src = 'vitest'
+      return vitest
+    }
+
+    // strip _vitest_original query added by importActual so that
+    // the plugin pipeline sees the original import id (e.g. virtual modules' load hook)
+    const isImportActual = id.includes('_vitest_original')
+    if (isImportActual) {
+      id = removeQuery(id, '_vitest_original')
+    }
+
+    const rawId = unwrapId(id)
+    resolvingModules.add(rawId)
+
+    try {
+      if (VitestMocker.pendingIds.length || moduleRunner.mocker.registeringMocks) {
+        await moduleRunner.mocker.resolveMocks()
+      }
+
+      if (!isImportActual) {
+        const resolvedMock = moduleRunner.mocker.getDependencyMockByUrl(id)
+        if (resolvedMock?.type === 'manual' || resolvedMock?.type === 'redirect') {
+          return {
+            code: '',
+            file: null,
+            id: resolvedMock.id,
+            url: resolvedMock.url,
+            invalidate: false,
+            // the module node outlives the test file, so it must not keep the mock factory alive
+            mockedModule: true,
+          }
+        }
+      }
+
+      if (isBuiltin(rawId)) {
+        return { externalize: rawId, type: 'builtin' }
+      }
+
+      if (isBrowserExternal(rawId)) {
+        return { externalize: toBuiltin(rawId), type: 'builtin' }
+      }
+
+      // if module is invalidated, the worker will be recreated,
+      // so cached is always true in a single worker
+      if (!isImportActual && options?.cached) {
+        return { cache: true }
+      }
+
+      // only dependency fetches consult the snapshot: by the time the
+      // first dependency is requested, the entry file is transformed and
+      // its import graph is connected on the server, so the snapshot
+      // actually covers the file's transitive dependencies
+      if (importer != null) {
+        const warm = await trackFetchTime(fetchWarmModules())
+        // the null prototype is not preserved by the IPC serialization, so
+        // ids like "constructor" must not fall through to Object.prototype
+        const warmResult =
+          warm &&
+          (Object.hasOwn(warm, id)
+            ? warm[id]
+            : Object.hasOwn(warm, rawId)
+              ? warm[rawId]
+              : undefined)
+        if (warmResult) {
+          if ('tmp' in warmResult) {
+            try {
+              t835Src = 'warm-tmp'
+              const { code, sourceMap } = readCached(warmResult.tmp)
+              return { code, sourceMap, ...warmResult }
+            } catch {
+              // the tmp file is gone — fall back to a live fetch
+            }
+          } else {
+            t835Src = 'warm-inline'
+            return warmResult
+          }
+        }
+      }
+
+      const otelCarrier = traces?.getContextCarrier()
+      const result = await trackFetchTime(
+        rpc().fetch(id, importer, environment(), options, otelCarrier),
+      )
+      t835Src = 'rpc'
+      if ('cached' in result) {
+        t835Src = 'rpc-tmp'
+        const { code, sourceMap } = readCached(result.tmp)
+        return { code, sourceMap, ...result }
+      }
+      return result
+    } catch (cause: any) {
+      // rethrow vite error if it cannot load the module because it's not resolved
+      if (
+        (typeof cause === 'object' && cause != null && cause.code === 'ERR_LOAD_URL') ||
+        (typeof cause?.message === 'string' && cause.message.includes('Failed to load url')) ||
+        (typeof cause?.message === 'string' && cause.message.startsWith("Cannot find module '"))
+      ) {
+        const error = new Error(
+          `Cannot find ${isBareImport(id) ? 'package' : 'module'} '${id}'${importer ? ` imported from ${importer}` : ''}`,
+          { cause },
+        ) as Error & { code: string }
+        error.code = 'ERR_MODULE_NOT_FOUND'
+        throw error
+      }
+
+      throw cause
+    } finally {
+      resolvingModules.delete(rawId)
+    }
+  }
 
   return moduleRunner
 }

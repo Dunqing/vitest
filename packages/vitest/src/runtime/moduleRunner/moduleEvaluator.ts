@@ -22,6 +22,7 @@ import {
 } from 'vite/module-runner'
 import { Traces } from '../../utils/traces'
 import { ModuleDebug } from './moduleDebug'
+import { t835Enabled, t835External, t835Inline, t835Now } from './t835Trace'
 
 const isWindows = process.platform === 'win32'
 
@@ -34,6 +35,7 @@ const isWindows = process.platform === 'win32'
 // worker can run files of different environments, which transform the same id
 // differently.
 const vmInlineScriptCache = new Map<string, vm.Script>()
+let t835ScriptHit = false
 
 function getVmInlineScript(
   environment: string,
@@ -43,6 +45,7 @@ function getVmInlineScript(
 ): vm.Script {
   const key = `${environment}:${id}`
   let script = vmInlineScriptCache.get(key)
+  t835ScriptHit = !!script
   if (!script) {
     script = new vm.Script(wrappedCode, options)
     vmInlineScriptCache.set(key, script)
@@ -136,6 +139,7 @@ export class VitestModuleEvaluator implements ModuleEvaluator {
     }
 
     const file = this.convertIdToImportUrl(id)
+    const t835T0 = t835Enabled ? t835Now() : 0
 
     // this will always be 1 element because it's cached after load
     const importers = this._evaluatedModules?.getModuleById(id)?.importers
@@ -155,6 +159,9 @@ export class VitestModuleEvaluator implements ModuleEvaluator {
         () => (this.vm ? this.vm.externalModulesExecutor.import(file) : import(file)),
       )
       .finally(() => {
+        if (t835Enabled) {
+          t835External(file, t835Now() - t835T0)
+        }
         this.options.moduleExecutionInfo?.set(filename, finishModuleExecutionInfo())
       })
 
@@ -389,6 +396,7 @@ export class VitestModuleEvaluator implements ModuleEvaluator {
 
     span.setAttribute('vitest.module.arguments', argumentsList)
 
+    const t835W0 = t835Enabled ? t835Now() : 0
     // add 'use strict' since ESM enables it by default
     const codeDefinition = `'use strict';async (${argumentsList.join(',')})=>{{`
     const wrappedCode = `${codeDefinition}${code}\n}}`
@@ -419,6 +427,7 @@ export class VitestModuleEvaluator implements ModuleEvaluator {
     )
 
     try {
+      const t835C0 = t835Enabled ? t835Now() : 0
       const initModule = this.vm
         ? getVmInlineScript(
             this.options.getEnvironmentName?.() ?? '',
@@ -427,6 +436,16 @@ export class VitestModuleEvaluator implements ModuleEvaluator {
             options,
           ).runInContext(this.vm.context)
         : vm.runInThisContext(wrappedCode, options)
+      if (t835Enabled) {
+        const t835C1 = t835Now()
+        t835Inline(
+          module.id,
+          code.length,
+          t835C0 - t835W0,
+          t835C1 - t835C0,
+          this.vm ? t835ScriptHit : false,
+        )
+      }
 
       await initModule(...argumentsValues)
     } catch (error: unknown) {
