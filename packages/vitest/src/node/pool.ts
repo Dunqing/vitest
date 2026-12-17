@@ -10,9 +10,10 @@ import { existsSync } from 'node:fs'
 import * as nodeos from 'node:os'
 import process from 'node:process'
 import { isatty } from 'node:tty'
+import { pathToFileURL } from 'node:url'
 import { join, resolve } from 'pathe'
 import { version as viteVersion } from 'vite'
-import { rootDir } from '../paths'
+import { distDir, rootDir } from '../paths'
 import { isWindows } from '../utils/env'
 import { getWorkerMemoryLimit, stringToBytes } from '../utils/memory-limit'
 import { getSpecificationsOptions } from '../utils/test-helpers'
@@ -158,6 +159,20 @@ export function createPool(ctx: Vitest): ProcessPool {
         if (!execArgv) {
           const conditions = resolveConditions(project)
           execArgv = [...options.execArgv, ...conditions, ...project.config.execArgv]
+          // PROTOTYPE (t835): per-run resolution cache for isolated forks and threads,
+          // preloaded with --import so it covers the worker entry's static graph too
+          // (runtime/workers/resolveCache.ts). The file is per run: project.tmpDir is
+          // removed when the run closes.
+          if (
+            process.env.VITEST_RESOLVE_CACHE !== '0' &&
+            ['forks', 'threads'].includes(getFilePoolName(project)) &&
+            project.config.isolate
+          ) {
+            env.VITEST_INTERNAL_RESOLVE_CACHE = resolve(project.tmpDir, 'resolve-cache.json')
+            execArgv.push(
+              `--import=${pathToFileURL(resolve(distDir, 'workers/resolveCache.js')).href}`,
+            )
+          }
           projectExecArgvs.set(project, execArgv)
         }
 

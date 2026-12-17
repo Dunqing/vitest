@@ -39,6 +39,7 @@ const entries = {
   'workers/vmThreads': 'src/runtime/workers/vmThreads.ts',
   'workers/vmForks': 'src/runtime/workers/vmForks.ts',
   'workers/watchdog': 'src/runtime/workers/watchdog.ts',
+  'workers/resolveCache': 'src/runtime/workers/resolveCache.ts',
 
   'workers/runVmTests': 'src/runtime/runVmTests.ts',
 }
