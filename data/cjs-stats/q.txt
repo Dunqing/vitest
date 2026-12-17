@@ -1,0 +1,2 @@
+contexts(files) 24  resolve calls 67745 (2823/file)  resolve ms 824 (34.4 ms/file)  CJS modules compiled+run 23307 (971/file)
+top CJS packages (module loads per file): jsdom 405, aria-query 262, rrweb-cssom 43, @testing-library/dom 24, tough-cookie 17, parse5 12, ws 12, whatwg-url 11, pretty-format 10, cssstyle 9, asynckit 9, dom-accessibility-api 8
