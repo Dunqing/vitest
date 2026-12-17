@@ -4,6 +4,8 @@
 // boolean check when off.
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { performance } from 'node:perf_hooks'
+// node:timers, not the globals, which a test environment can replace with its window's
+import { clearTimeout, setTimeout } from 'node:timers'
 import { threadId } from 'node:worker_threads'
 
 // /home/user/t835/switch.json ({ "trace": dir, "prof": dir }) also turns it on,
