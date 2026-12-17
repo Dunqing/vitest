@@ -22,7 +22,7 @@ import { clearTimeout, setTimeout } from 'node:timers'
 const file = process.env.VITEST_INTERNAL_RESOLVE_CACHE
 if (file && typeof module.registerHooks === 'function') {
   delete process.env.VITEST_INTERNAL_RESOLVE_CACHE
-  const load = (): Record<string, [string, string | null]> => {
+  const load = (): Record<string, [string, string]> => {
     try {
       return JSON.parse(readFileSync(file, 'utf8'))
     } catch {
@@ -30,7 +30,7 @@ if (file && typeof module.registerHooks === 'function') {
     }
   }
   const cache = load()
-  let added: Record<string, [string, string | null]> | undefined
+  let added: Record<string, [string, string]> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   // Forks are stopped with SIGTERM, which skips 'exit', so new entries are written
   // shortly after the last miss, merged with what other workers wrote meanwhile.
@@ -56,8 +56,10 @@ if (file && typeof module.registerHooks === 'function') {
         return { url: hit[0], format: hit[1], shortCircuit: true }
       }
       const result = nextResolve(specifier, context)
-      if (result.url.startsWith('file:')) {
-        const entry: [string, string | null] = [result.url, result.format ?? null]
+      // only results with a known format: a native addon's require() resolves with
+      // no format, and a cached hit without one would be loaded as JavaScript
+      if (result.url.startsWith('file:') && typeof result.format === 'string') {
+        const entry: [string, string] = [result.url, result.format]
         cache[key] = entry
         ;(added ??= {})[key] = entry
         if (timer) {
