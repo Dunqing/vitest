@@ -16,6 +16,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import module from 'node:module'
 import { dirname } from 'node:path'
+// node:timers, not the globals, which a test environment can replace with its window's
+import { clearTimeout, setTimeout } from 'node:timers'
 
 const file = process.env.VITEST_INTERNAL_RESOLVE_CACHE
 if (file && typeof module.registerHooks === 'function') {
