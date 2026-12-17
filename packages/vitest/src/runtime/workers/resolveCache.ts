@@ -8,16 +8,17 @@
 // lookups, exports maps, stat and realpath calls. Profiles of isolated forks put
 // Node's ESM and CommonJS resolution at 10% (VueUse, native-dom) to 18% (VueUse,
 // happy-dom) of worker CPU. On top of the shared compile cache (#12135), this
-// cache cut VueUse's forks wall time by 4-8% and CPU by 4-7% (Dunqing/native-dom
-// board task t844, results/t844-a1.json on coord/perf-2).
+// cache cut VueUse's forks wall time by 3% with native-dom and 9% with happy-dom
+// (median of interleaved rounds against an A/A control; Dunqing/native-dom board
+// task t844, results/t844-a1.json on coord/perf-2).
 //
 // Keyed like Node's resolve: parent URL, specifier, conditions and import type.
 // A result is cached only when every input it depends on is fixed for the run:
 // - it is a file: URL under node_modules with no query or hash, so files a test
 //   writes, renames or deletes in the project are never cached, and loaders that
 //   return a per-test module (which needs its own URL: a query) are not either;
-// - it has a format: a native addon's require() resolves with none, and a hit
-//   without one would be loaded as JavaScript;
+// - it has a format: on Node 22.23.5, require() resolutions have none, so only imports
+//   are cached, and a hit without a format would load a native addon as JavaScript;
 // - Module._resolveFilename is the one this worker started with: require() calls
 //   it below this hook, so a patch a test installs (module-alias, require hooks)
 //   is honored, and its answers don't reach other files.

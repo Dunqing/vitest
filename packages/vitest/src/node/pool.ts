@@ -53,9 +53,9 @@ const resolveCacheFiles = new WeakMap<TestProject, string>()
  * (runtime/workers/resolveCache.ts), or `undefined` to leave the cache off.
  * Each run gets a new file, so a watch-mode rerun doesn't reuse resolutions made
  * before a change; the previous one is removed.
- * Why: isolated workers repeat the same resolutions in every file; the cache cut
- * VueUse's forks wall time by 4-8% on top of #12135 (Dunqing/native-dom board
- * task t844).
+ * Why: isolated workers repeat the same resolutions in every file; on top of
+ * #12135 the cache cut VueUse's forks wall time by 3% with native-dom and 9% with
+ * happy-dom (Dunqing/native-dom board task t844).
  */
 function resolveCacheFile(
   project: TestProject,
