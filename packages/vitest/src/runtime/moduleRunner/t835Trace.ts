@@ -42,8 +42,17 @@ export function t835SetFileGetter(fn: () => string | undefined): void {
   getFile = fn
 }
 
+let timer: ReturnType<typeof setTimeout> | undefined
+
 function trace(): FileTrace {
   const file = getFile() ?? '<none>'
+  // pools terminate worker threads without an 'exit' event, so records are also
+  // written 100 ms after the last one; a file can then span several rows
+  if (timer) {
+    clearTimeout(timer)
+  }
+  timer = setTimeout(t835Flush, 100)
+  timer.unref()
   if (!current || current.file !== file) {
     t835Flush()
     current = {
