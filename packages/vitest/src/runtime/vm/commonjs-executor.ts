@@ -135,18 +135,16 @@ export class CommonjsExecutor {
       }
 
       _compile(code: string, filename: string) {
-        const cjsModule = Module.wrap(code)
-        const codeCache = executor.codeCache
         let script = cjsScriptCache.get(filename)
         if (!script) {
-          const cachedData = codeCache?.get(filename, cjsModule)
           // the dynamic import callback is a static function (the executor is
           // resolved when it is called), so the compiled script holds no
-          // per-context state and can be reused by every vm context
+          // per-context state and can be reused by every vm context.
+          // The script is compiled once per worker, so a V8 code cache
+          // entry for it would never be read.
           try {
-            script = new vm.Script(cjsModule, {
+            script = new vm.Script(Module.wrap(code), {
               filename,
-              cachedData,
               importModuleDynamically: activeImportModuleDynamically,
             } as any)
           } catch (error) {
@@ -154,9 +152,6 @@ export class CommonjsExecutor {
               throw new CjsParseError(error)
             }
             throw error
-          }
-          if (cachedData && script.cachedDataRejected) {
-            codeCache!.delete(filename)
           }
           // @ts-expect-error mark script with current identifier
           script.identifier = filename
@@ -170,9 +165,6 @@ export class CommonjsExecutor {
           return this.exports
         } finally {
           this.loaded = true
-          // store after execution so the code cache carries the compiled
-          // module body, not only the lazily-parsed wrapper
-          codeCache?.store(filename, cjsModule, () => script.createCachedData())
         }
       }
 
