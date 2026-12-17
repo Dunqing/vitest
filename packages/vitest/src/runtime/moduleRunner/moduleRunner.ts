@@ -241,6 +241,41 @@ export class VitestModuleRunner extends viteModuleRunner.ModuleRunner implements
   }
 }
 
+// PROTOTYPE (Dunqing/native-dom board task t835, wip/perf-2-t835-p2-skip-cached-fetch):
+// Vite's runner asks the transport about every import of a module it has already
+// evaluated (`fetchModule(url, importer, { cached: true })`), and Vitest's fetchModule
+// answers `{ cache: true }` after its id, mock and builtin checks. t835 traced about
+// 2,400 such calls per Element Web file (3.7 per inlined module), and the runner's
+// per-import glue took 7-12% of worker CPU in Phase 1. When the module is in the
+// graph and nothing can change the answer (no mock for the URL, no pending mock
+// registration, no importActual query, runner open), return the node directly, as
+// getModuleInformation would after the round trip.
+const skipCachedFetch = process.env.VITEST_SKIP_CACHED_FETCH !== '0'
+const viteCachedModule: (url: string, importer?: string) => Promise<EvaluatedModuleNode> = (
+  viteModuleRunner.ModuleRunner.prototype as any
+).cachedModule
+Object.defineProperty(VitestModuleRunner.prototype, 'cachedModule', {
+  configurable: true,
+  writable: true,
+  value: function cachedModule(this: VitestModuleRunner, url: string, importer?: string) {
+    if (skipCachedFetch) {
+      const mod = this.evaluatedModules.getModuleByUrl(url)
+      if (
+        mod?.meta &&
+        !('mockedModule' in mod.meta) &&
+        !this.isClosed() &&
+        !url.includes('_vitest_original') &&
+        !VitestMocker.pendingIds.length &&
+        !this.mocker.registeringMocks &&
+        !this.mocker.getDependencyMockByUrl(url)
+      ) {
+        return Promise.resolve(mod)
+      }
+    }
+    return viteCachedModule.call(this, url, importer)
+  },
+})
+
 export interface VitestModuleRunnerOptions {
   transport: VitestTransportOptions
   evaluator: VitestModuleEvaluator
