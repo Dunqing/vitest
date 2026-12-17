@@ -9,9 +9,10 @@ import type { ResolvedConfig } from './types/config'
 import * as nodeos from 'node:os'
 import process from 'node:process'
 import { isatty } from 'node:tty'
+import { pathToFileURL } from 'node:url'
 import { resolve } from 'pathe'
 import { version as viteVersion } from 'vite'
-import { rootDir } from '../paths'
+import { distDir, rootDir } from '../paths'
 import { isWindows } from '../utils/env'
 import { getWorkerMemoryLimit, stringToBytes } from '../utils/memory-limit'
 import { getSpecificationsOptions } from '../utils/test-helpers'
@@ -119,6 +120,23 @@ export function createPool(ctx: Vitest): ProcessPool {
           if (ctx.config.coverage.enabled && ctx.config.coverage.provider !== 'istanbul') {
             delete env.NODE_COMPILE_CACHE
             env.NODE_DISABLE_COMPILE_CACHE = '1'
+          }
+
+          // PROTOTYPE (t835): per-run resolution cache for isolated forks, preloaded
+          // with --import so it covers the worker entry too (runtime/workers/resolveCache.ts)
+          if (
+            process.env.VITEST_RESOLVE_CACHE !== '0' &&
+            process.platform === 'linux' &&
+            getFilePoolName(project) === 'forks' &&
+            project.config.isolate
+          ) {
+            env.VITEST_INTERNAL_RESOLVE_CACHE = resolve(
+              project.tmpDir,
+              `resolve-cache-${process.pid}-${Date.now()}.json`,
+            )
+            env.VITEST_INTERNAL_NODE_OPTIONS = env.NODE_OPTIONS ?? ''
+            env.NODE_OPTIONS =
+              `${env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(resolve(distDir, 'workers/resolveCache.js')).href}`.trim()
           }
 
           // env are case-insensitive on Windows, but spawned processes don't support it
