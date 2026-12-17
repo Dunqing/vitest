@@ -122,23 +122,6 @@ export function createPool(ctx: Vitest): ProcessPool {
             env.NODE_DISABLE_COMPILE_CACHE = '1'
           }
 
-          // PROTOTYPE (t835): per-run resolution cache for isolated forks, preloaded
-          // with --import so it covers the worker entry too (runtime/workers/resolveCache.ts)
-          if (
-            process.env.VITEST_RESOLVE_CACHE !== '0' &&
-            process.platform === 'linux' &&
-            getFilePoolName(project) === 'forks' &&
-            project.config.isolate
-          ) {
-            env.VITEST_INTERNAL_RESOLVE_CACHE = resolve(
-              project.tmpDir,
-              `resolve-cache-${process.pid}-${Date.now()}.json`,
-            )
-            env.VITEST_INTERNAL_NODE_OPTIONS = env.NODE_OPTIONS ?? ''
-            env.NODE_OPTIONS =
-              `${env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(resolve(distDir, 'workers/resolveCache.js')).href}`.trim()
-          }
-
           // env are case-insensitive on Windows, but spawned processes don't support it
           if (isWindows) {
             for (const name in env) {
@@ -152,6 +135,20 @@ export function createPool(ctx: Vitest): ProcessPool {
         if (!execArgv) {
           const conditions = resolveConditions(project)
           execArgv = [...options.execArgv, ...conditions, ...project.config.execArgv]
+          // PROTOTYPE (t835): per-run resolution cache for isolated forks and threads,
+          // preloaded with --import so it covers the worker entry's static graph too
+          // (runtime/workers/resolveCache.ts). The file is per run: project.tmpDir is
+          // removed when the run closes.
+          if (
+            process.env.VITEST_RESOLVE_CACHE !== '0' &&
+            ['forks', 'threads'].includes(getFilePoolName(project)) &&
+            project.config.isolate
+          ) {
+            env.VITEST_INTERNAL_RESOLVE_CACHE = resolve(project.tmpDir, 'resolve-cache.json')
+            execArgv.push(
+              `--import=${pathToFileURL(resolve(distDir, 'workers/resolveCache.js')).href}`,
+            )
+          }
           projectExecArgvs.set(project, execArgv)
         }
 

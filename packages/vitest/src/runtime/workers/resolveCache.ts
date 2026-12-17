@@ -2,13 +2,13 @@
 // a resolution cache for the modules Node loads in isolated forks, shared by the
 // run's workers through one file.
 //
-// Why: each isolated fork starts with an empty Node module cache, so it resolves
+// Why: each isolated fork or worker thread starts with an empty Node module cache, so it resolves
 // Vitest's own runtime imports and every externalized dependency's imports again:
 // package.json lookups, exports maps, stat and realpath calls. t835 Phase 1
 // profiles put Node's ESM and CommonJS resolution at 10-21% of fork CPU
 // (VueUse, native-dom 10.2%, happy-dom 17.5%; see results/t835-a1.json).
 //
-// Preloaded with --import (the pool adds it to the forks' NODE_OPTIONS), so it
+// Preloaded with --import (the pool adds it to the workers' execArgv), so it
 // also covers the worker entry's static graph. Results are keyed like Node's
 // resolve: parent URL, specifier, conditions and the import type. Only file:
 // results are kept. The file is per run (the pool picks a fresh path), so a
@@ -20,10 +20,6 @@ import { dirname } from 'node:path'
 const file = process.env.VITEST_INTERNAL_RESOLVE_CACHE
 if (file && typeof module.registerHooks === 'function') {
   delete process.env.VITEST_INTERNAL_RESOLVE_CACHE
-  if (process.env.VITEST_INTERNAL_NODE_OPTIONS !== undefined) {
-    process.env.NODE_OPTIONS = process.env.VITEST_INTERNAL_NODE_OPTIONS
-    delete process.env.VITEST_INTERNAL_NODE_OPTIONS
-  }
   const load = (): Record<string, [string, string | null]> => {
     try {
       return JSON.parse(readFileSync(file, 'utf8'))
