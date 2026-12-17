@@ -20,6 +20,6 @@ if (dir && !(isMainThread && !process.send)) {
     })
   }
   start()
-  setInterval(() => { flush(); start() }, 15000).unref()
+  setInterval(() => { flush(); start() }, Number(process.env.PROF_CHUNK_MS || 15000)).unref()
   process.on('exit', flush)
 }

@@ -4,8 +4,8 @@ usage: bench.py OUT.jsonl ROUNDS NODE_BIN_DIR POOL side=distdir ..."""
 import json, os, re, resource, shutil, subprocess, sys, time
 out, rounds, nodedir, pool = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
 sides = [a.split('=', 1) for a in sys.argv[5:]]
-VD = '/home/user/vitest/packages/vitest/dist'
-BUI = '/home/user/bench/base-ui'
+VD = os.environ.get('BENCH_DIST', '/home/user/vitest/packages/vitest/dist')
+BUI = os.environ.get('BENCH_CWD', '/home/user/bench/base-ui')
 extra = os.environ.get('BENCH_ARGS', '').split()
 
 def swap(src):
@@ -15,7 +15,7 @@ def swap(src):
     os.rename(VD + '.new', VD)
     shutil.rmtree(VD + '.old')
 
-env = dict(os.environ, TZ='UTC', VITEST_ENV='jsdom', PATH=nodedir + ':' + os.environ['PATH'])
+env = dict(os.environ, TZ='UTC', VITEST_ENV='jsdom', FORCE_COLOR='0', PATH=nodedir + ':' + os.environ['PATH'])
 done = set()
 if os.path.exists(out):
     for l in open(out):
@@ -28,8 +28,8 @@ for rnd in range(rounds):
         swap(dist)
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
         t = time.monotonic()
-        p = subprocess.run(['node', 'node_modules/vitest/vitest.mjs', 'run', '--project', '@base-ui/react',
-                            f'--pool={pool}'] + extra, cwd=BUI, env=env, capture_output=True, text=True)
+        cmd = os.environ.get('BENCH_CMD', 'node node_modules/vitest/vitest.mjs run --project @base-ui/react').split()
+        p = subprocess.run(cmd + [f'--pool={pool}'] + extra, cwd=BUI, env=env, capture_output=True, text=True)
         wall = time.monotonic() - t
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
         o = re.sub(r'\x1b\[[0-9;]*m', '', p.stdout + p.stderr)

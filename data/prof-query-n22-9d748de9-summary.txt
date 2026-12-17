@@ -1,0 +1,6 @@
+non-idle samples: 20699
+require.resolve (resolve in commonjs-executor): 9.07%
+Module._resolveFilename: 0.00%
+trySelf: 6.00%
+CodeCache.store: 1.90%
+Module.wrap: 0.02%

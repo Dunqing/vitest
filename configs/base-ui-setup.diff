@@ -1,0 +1,15 @@
+diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
+index 9a22d7d..bc39ac5 100644
+--- a/pnpm-workspace.yaml
++++ b/pnpm-workspace.yaml
+@@ -24,6 +24,10 @@ allowBuilds:
+ #
+ # Remove each entry once the parent dependency ships the fixed version on its own.
+ overrides:
++  vitest: 'link:/home/user/vitest/packages/vitest'
++  '@vitest/browser-playwright': 'link:/home/user/vitest/packages/browser-playwright'
++  '@vitest/ui': 'link:/home/user/vitest/packages/ui'
++  '@vitest/coverage-istanbul': 'link:/home/user/vitest/packages/coverage-istanbul'
+   # Screen recording is not needed for the tests and pulls in ffmpeg-static.
+   '@guidepup/setup>@guidepup/record': '-'
+   # via lerna -> minimatch, eslint-plugin-* -> minimatch (GHSA-3jxr-9vmj-r5cp)

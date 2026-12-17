@@ -1,0 +1,25 @@
+diff --git a/package.json b/package.json
+index c9e7b8b..15dffe2 100644
+--- a/package.json
++++ b/package.json
+@@ -66,6 +66,7 @@
+     "eslint-plugin-jest-dom": "^5.10.1",
+     "eslint-plugin-jsdoc": "^65.0.1",
+     "eslint-plugin-testing-library": "^7.16.2",
++    "happy-dom": "^21.0.4",
+     "jsdom": "^27.0.0",
+     "knip": "6.38.0",
+     "markdown-link-extractor": "^4.0.4",
+diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
+index 6dcb32f..5ddec2a 100644
+--- a/pnpm-workspace.yaml
++++ b/pnpm-workspace.yaml
+@@ -83,6 +83,8 @@ packages:
+   - '!examples/vue/2*'
+ 
+ overrides:
++  vitest: 'file:/home/user/benchdata/tgz/vitest-5.2.0-beta.3.tgz'
++  '@vitest/coverage-istanbul': '5.2.0-beta.3'
+   'chokidar': '5.0.0'
+   '@types/react': 'catalog:'
+   '@types/react-dom': 'catalog:'
