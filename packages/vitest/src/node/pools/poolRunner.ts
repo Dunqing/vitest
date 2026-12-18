@@ -10,6 +10,7 @@ import type {
   PoolRunnerOTEL,
   PoolTask,
   PoolWorker,
+  ResolveCacheEntries,
   WorkerRequest,
   WorkerResponse,
 } from './types'
@@ -62,6 +63,7 @@ export class PoolRunner {
   public environment: ContextTestEnvironment
 
   private _lastTestFiles: string[]
+  private _resolveCache: ResolveCacheEntries | undefined
   private _prewarming: Promise<void> | undefined
   private _state: RunnerState = RunnerState.IDLE
   private _operationLock: DeferPromise<void> | null = null
@@ -97,6 +99,7 @@ export class PoolRunner {
   ) {
     this.project = options.project
     this.environment = options.environment
+    this._resolveCache = options.resolveCache
 
     const vitest = this.project.vitest
     this._lastTestFiles = []
@@ -270,6 +273,7 @@ export class PoolRunner {
           sdkPath: tracesSdk,
           otelCarrier: this.getOTELCarrier(),
         },
+        resolveCache: this._resolveCache,
       })
 
       await startPromise
@@ -399,6 +403,12 @@ export class PoolRunner {
       const message = this.worker.deserialize(response) as WorkerResponse
 
       if (typeof message === 'object' && message != null && message.__vitest_worker_response__) {
+        if ('resolveCache' in message && message.resolveCache && this._resolveCache) {
+          // keep the first result for a key, so later workers of the run all get one answer
+          for (const key in message.resolveCache) {
+            this._resolveCache[key] ??= message.resolveCache[key]
+          }
+        }
         this._eventEmitter.emit('message', message)
       } else {
         this._eventEmitter.emit('rpc', message)

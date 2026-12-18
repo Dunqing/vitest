@@ -1,4 +1,9 @@
-import { runBaseTests, setupBaseEnvironment } from './base'
-import workerInit from './init-forks'
+import { bootstrap } from './bootstrap'
 
-workerInit({ runTests: runBaseTests, setup: setupBaseEnvironment })
+await bootstrap(
+  {
+    on: (callback) => process.on('message', callback),
+    off: (callback) => process.off('message', callback),
+  },
+  () => import('./forksRuntime'),
+)

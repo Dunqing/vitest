@@ -10,6 +10,7 @@ if (isMainThread || !parentPort) {
 export default function workerInit(options: {
   runTests: (method: 'run' | 'collect', state: WorkerGlobalState, traces: Traces) => Promise<void>
   setup?: (context: WorkerSetupContext) => void | Promise<() => Promise<unknown>>
+  earlyMessages?: unknown[]
 }): void {
   const { runTests } = options
 
@@ -21,5 +22,6 @@ export default function workerInit(options: {
     runTests: async (state, traces) => runTests('run', state, traces),
     collectTests: async (state, traces) => runTests('collect', state, traces),
     setup: options.setup,
+    earlyMessages: options.earlyMessages,
   })
 }

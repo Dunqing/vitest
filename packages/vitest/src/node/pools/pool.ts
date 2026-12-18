@@ -264,6 +264,7 @@ export class Pool {
       environment: task.context.environment,
       env: task.env,
       execArgv: task.execArgv,
+      resolveCache: task.resolveCache,
     }
 
     switch (task.worker) {
