@@ -1,0 +1,107 @@
+import type { TestModule } from 'vitest/node'
+import { expect, test } from 'vitest'
+import { runInlineTests } from '../../test-utils'
+
+// Vite resolves the package entry itself; '#letter' inside it only Node resolves
+const dependencies = {
+  'node_modules/dep-esm/package.json': JSON.stringify({
+    name: 'dep-esm',
+    type: 'module',
+    exports: './a.js',
+    imports: { '#letter': './letter-a.js' },
+  }),
+  'node_modules/dep-esm/a.js': `import data from './data.json' with { type: 'json' }\nimport letter from '#letter'\nexport const which = letter + data.n\n`,
+  'node_modules/dep-esm/letter-a.js': `export default 'a'\n`,
+  'node_modules/dep-esm/letter-b.js': `export default 'b'\n`,
+  'node_modules/dep-esm/data.json': JSON.stringify({ n: 1 }),
+  'node_modules/dep-cjs/package.json': JSON.stringify({ name: 'dep-cjs', main: 'index.js' }),
+  'node_modules/dep-cjs/index.js': `module.exports = require('./inner') + require('./data.json').n\n`,
+  'node_modules/dep-cjs/inner.js': `module.exports = 'cjs'\n`,
+  'node_modules/dep-cjs/data.json': JSON.stringify({ n: 2 }),
+}
+
+const probe = `
+import { which } from 'dep-esm'
+import cjs from 'dep-cjs'
+import { test } from 'vitest'
+
+test('probe', ({ task }) => {
+  task.meta.probe = which + ' ' + cjs
+})
+`
+
+// after importing, points '#letter' at letter-b.js: a worker that starts later in
+// the run resolves it again only if it doesn't get this run's cached result. The
+// sequencer runs larger files first, so with one worker this file runs first.
+const switcher = `
+import { readFileSync, writeFileSync } from 'node:fs'
+${probe}
+const manifest = new URL('./node_modules/dep-esm/package.json', import.meta.url)
+writeFileSync(manifest, readFileSync(manifest, 'utf-8').replace('./letter-a.js', './letter-b.js'))
+`
+
+function files(count: number, withSwitcher = false) {
+  return {
+    ...dependencies,
+    ...Object.fromEntries(Array.from({ length: count }, (_, i) => [`probe-${i}.test.js`, probe])),
+    ...(withSwitcher ? { 'switcher.test.js': switcher } : {}),
+  }
+}
+
+function probeResults(modules: readonly TestModule[]) {
+  const results = modules.flatMap((module) =>
+    Array.from(module.children.allTests(), (test) => (test.meta() as { probe?: string }).probe),
+  )
+  return [...new Set(results)]
+}
+
+test.for(['forks', 'threads'] as const)(
+  '%s: isolated workers of a run share resolutions',
+  async (pool) => {
+    const { stderr, results } = await runInlineTests(files(4, true), { pool, maxWorkers: 1 })
+
+    expect(stderr).toBe('')
+    // ESM, CommonJS and JSON load through cached results, and the workers after
+    // the switcher still get letter-a.js from the run's cache
+    expect(probeResults(results)).toEqual(['a1 cjs2'])
+  },
+)
+
+test('a rerun in watch mode resolves again', async () => {
+  const result = await runInlineTests(files(2, true), {
+    pool: 'forks',
+    maxWorkers: 1,
+    watch: true,
+  })
+  expect(probeResults(result.results)).toEqual(['a1 cjs2'])
+
+  const file = result.fs.resolveFile('probe-0.test.js')
+  const { testModules } = await result.ctx!.runTestSpecifications(
+    result.ctx!.getModuleSpecifications(file),
+  )
+  expect(probeResults(testModules.filter((module) => module.moduleId === file))).toEqual([
+    'b1 cjs2',
+  ])
+})
+
+test('no shared resolutions when the user adds a preload', async () => {
+  const { stderr, results } = await runInlineTests(files(4, true), {
+    pool: 'forks',
+    maxWorkers: 1,
+    execArgv: ['--import=data:text/javascript,'],
+  })
+
+  expect(stderr).toBe('')
+  // without the cache the workers after the switcher resolve letter-b.js
+  expect(probeResults(results)).toEqual(expect.arrayContaining(['a1 cjs2', 'b1 cjs2']))
+})
+
+test.for([
+  ['isolate: false', { isolate: false }],
+  ['vmThreads', { pool: 'vmThreads' }],
+] as const)('%s keeps loading dependencies', async ([, config]) => {
+  const { stderr, results } = await runInlineTests(files(2), { maxWorkers: 1, ...config })
+
+  expect(stderr).toBe('')
+  expect(probeResults(results)).toEqual(['a1 cjs2'])
+})

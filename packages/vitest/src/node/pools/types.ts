@@ -13,6 +13,12 @@ export interface PoolRunnerInitializer {
   createPoolWorker: (options: PoolOptions) => PoolWorker
 }
 
+/** A resolved URL and the format Node returned with it, if any. */
+export type ResolveCacheEntry = [url: string, format?: string]
+
+/** Node resolution results keyed by parent URL, specifier, conditions and import type. */
+export type ResolveCacheEntries = Record<string, ResolveCacheEntry>
+
 export interface PoolOptions {
   distPath: string
   project: TestProject
@@ -21,6 +27,8 @@ export interface PoolOptions {
   environment: ContextTestEnvironment
   execArgv: string[]
   env: Partial<NodeJS.ProcessEnv>
+  /** Shared by the run's isolated workers of the project; see runtime/workers/resolveCache.ts */
+  resolveCache?: ResolveCacheEntries
 }
 
 export interface PoolWorker {
@@ -60,6 +68,7 @@ export interface PoolTask {
   execArgv: string[]
   context: WorkerExecuteContext
   memoryLimit: number | null
+  resolveCache?: ResolveCacheEntries
 }
 
 export interface PoolRunnerOTEL {
@@ -85,6 +94,7 @@ export type WorkerRequest = { __vitest_worker_request__: true } & (
         sdkPath?: string
         otelCarrier?: OTELCarrier
       }
+      resolveCache?: ResolveCacheEntries
     }
   | {
       type: 'stop'
@@ -105,6 +115,11 @@ export type WorkerRequest = { __vitest_worker_request__: true } & (
 
 export type WorkerResponse = { __vitest_worker_response__: true } & (
   | { type: 'started'; error?: unknown }
-  | { type: 'stopped'; error?: unknown }
-  | { type: 'testfileFinished'; usedMemory?: number; error?: unknown }
+  | { type: 'stopped'; error?: unknown; resolveCache?: ResolveCacheEntries }
+  | {
+      type: 'testfileFinished'
+      usedMemory?: number
+      error?: unknown
+      resolveCache?: ResolveCacheEntries
+    }
 )

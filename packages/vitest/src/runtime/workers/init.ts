@@ -11,6 +11,7 @@ import { Traces } from '../../utils/traces'
 import * as listeners from '../listeners'
 import { createRuntimeRpc } from '../rpc'
 import * as entrypoint from '../worker'
+import { takeResolveCacheEntries } from './resolveCache'
 
 function createImportMetaEnvProxy(): MetaEnv {
   const booleanKeys = ['DEV', 'PROD', 'SSR']
@@ -42,6 +43,8 @@ const importMetaEnvProxy = createImportMetaEnvProxy()
 
 interface Options extends VitestWorker {
   teardown?: () => void
+  /** Messages that arrived before the runtime loaded (bootstrap.ts) */
+  earlyMessages?: unknown[]
 }
 
 const __vitest_worker_response__ = true
@@ -84,11 +87,19 @@ export function init(worker: Options): void {
   let poolId!: number
 
   worker.on(onMessage)
+  for (const message of worker.earlyMessages ?? []) {
+    void onMessage(message)
+  }
   if (worker.onModuleRunner) {
     listeners.onModuleRunner(worker.onModuleRunner)
   }
 
   function send(response: WorkerResponse) {
+    // new resolution cache entries go back when a file finishes, so the worker
+    // the pool starts next already gets them, and with 'stopped' for the rest
+    if (response.type === 'testfileFinished' || response.type === 'stopped') {
+      response.resolveCache = takeResolveCacheEntries()
+    }
     worker.post(worker.serialize ? worker.serialize(response) : response)
   }
 

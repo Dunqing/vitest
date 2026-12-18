@@ -1,4 +1,10 @@
-import { runBaseTests, setupBaseEnvironment } from './base'
-import workerInit from './init-threads'
+import { parentPort } from 'node:worker_threads'
+import { bootstrap } from './bootstrap'
 
-workerInit({ runTests: runBaseTests, setup: setupBaseEnvironment })
+await bootstrap(
+  {
+    on: (callback) => parentPort!.on('message', callback),
+    off: (callback) => parentPort!.off('message', callback),
+  },
+  () => import('./threadsRuntime'),
+)

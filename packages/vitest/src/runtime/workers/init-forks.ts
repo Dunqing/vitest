@@ -32,6 +32,7 @@ processOn('disconnect', onDisconnect)
 export default function workerInit(options: {
   runTests: (method: 'run' | 'collect', state: WorkerGlobalState, traces: Traces) => Promise<void>
   setup?: (context: WorkerSetupContext) => void | Promise<() => Promise<unknown>>
+  earlyMessages?: unknown[]
 }): void {
   const { runTests } = options
 
@@ -51,6 +52,7 @@ export default function workerInit(options: {
     runTests: (state, traces) => runTests('run', state, traces),
     collectTests: (state, traces) => runTests('collect', state, traces),
     setup: options.setup,
+    earlyMessages: options.earlyMessages,
   })
 }
 
