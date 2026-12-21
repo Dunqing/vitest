@@ -13,10 +13,17 @@ export interface PoolRunnerInitializer {
   createPoolWorker: (options: PoolOptions) => PoolWorker
 }
 
-/** A resolved URL and the format Node returned with it, if any. */
-export type ResolveCacheEntry = [url: string, format?: string]
+/** Limit the amount of resolution state sent between workers. */
+export const MAX_RESOLVE_CACHE_ENTRIES = 16_384
 
-/** Node resolution results keyed by parent URL, specifier, conditions and import type. */
+/** The part of a resolve result that affects the subsequent load. */
+export interface ResolveCacheEntry {
+  url: string
+  format?: string | null
+  importAttributes?: Record<string, string | undefined>
+}
+
+/** Node resolution results keyed by the complete resolve context. */
 export type ResolveCacheEntries = Record<string, ResolveCacheEntry>
 
 export interface PoolOptions {

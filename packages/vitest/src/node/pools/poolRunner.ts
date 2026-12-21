@@ -18,6 +18,7 @@ import { EventEmitter } from 'node:events'
 import { createDefer } from '@vitest/utils/helpers'
 import { createBirpc } from 'birpc'
 import { createMethodsRPC, createModuleFetcher, prewarmModuleGraph } from './rpc'
+import { MAX_RESOLVE_CACHE_ENTRIES } from './types'
 
 enum RunnerState {
   IDLE = 'idle',
@@ -404,9 +405,15 @@ export class PoolRunner {
 
       if (typeof message === 'object' && message != null && message.__vitest_worker_response__) {
         if ('resolveCache' in message && message.resolveCache && this._resolveCache) {
-          // keep the first result for a key, so later workers of the run all get one answer
+          let remaining = MAX_RESOLVE_CACHE_ENTRIES - Object.keys(this._resolveCache).length
           for (const key in message.resolveCache) {
-            this._resolveCache[key] ??= message.resolveCache[key]
+            if (remaining <= 0) {
+              break
+            }
+            if (!(key in this._resolveCache)) {
+              this._resolveCache[key] = message.resolveCache[key]
+              remaining--
+            }
           }
         }
         this._eventEmitter.emit('message', message)

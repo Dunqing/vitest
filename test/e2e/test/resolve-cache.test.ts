@@ -84,6 +84,32 @@ test('a rerun in watch mode resolves again', async () => {
   ])
 })
 
+test('does not bypass a user resolve hook', async () => {
+  const preload = encodeURIComponent(`
+    import { registerHooks } from 'node:module'
+    registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if (specifier === '#letter') {
+          return {
+            url: new URL('./letter-b.js', context.parentURL).href,
+            format: 'module',
+            shortCircuit: true,
+          }
+        }
+        return nextResolve(specifier, context)
+      },
+    })
+  `)
+  const { stderr, results } = await runInlineTests(files(4), {
+    pool: 'forks',
+    maxWorkers: 1,
+    execArgv: [`--import=data:text/javascript,${preload}`],
+  })
+
+  expect(stderr).toBe('')
+  expect(probeResults(results)).toEqual(['b1 cjs2'])
+})
+
 test('no shared resolutions when the user adds a preload', async () => {
   const { stderr, results } = await runInlineTests(files(4, true), {
     pool: 'forks',
