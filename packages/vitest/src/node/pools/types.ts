@@ -32,20 +32,12 @@ export interface ResolveCacheEntry {
 /** Node resolution results keyed by the complete resolve context. */
 export type ResolveCacheEntries = Record<string, ResolveCacheEntry>
 
-export interface ResolveCacheStats {
-  probeResolutions: number
-  cacheHits: number
-  cacheMisses: number
-  entriesAdded: number
-}
-
 export interface ResolveCacheState {
   entries: ResolveCacheEntries
   mode: 'probe' | 'cache' | 'off'
   probesStarted: number
   probesCompleted: number
   snapshot?: string
-  stats?: ResolveCacheStats
 }
 
 export interface PoolOptions {
@@ -125,7 +117,6 @@ export type WorkerRequest = { __vitest_worker_request__: true } & (
       }
       resolveCache?: string
       resolveCacheMode?: 'probe' | 'cache'
-      resolveCacheTelemetry?: boolean
     }
   | {
       type: 'stop'
@@ -150,13 +141,11 @@ export type WorkerResponse = { __vitest_worker_response__: true } & (
       type: 'stopped'
       error?: unknown
       resolveCache?: string
-      resolveCacheStats?: ResolveCacheStats
     }
   | {
       type: 'testfileFinished'
       usedMemory?: number
       error?: unknown
       resolveCache?: string
-      resolveCacheStats?: ResolveCacheStats
     }
 )

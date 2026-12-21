@@ -293,7 +293,6 @@ export class PoolRunner {
           resolveCache?.mode === 'probe' || resolveCache?.mode === 'cache'
             ? resolveCache.mode
             : undefined,
-        resolveCacheTelemetry: !!resolveCache?.stats,
       })
 
       await startPromise
@@ -440,12 +439,6 @@ export class PoolRunner {
               remaining--
             }
           }
-        }
-        if (message.resolveCacheStats && resolveCache?.stats) {
-          resolveCache.stats.probeResolutions += message.resolveCacheStats.probeResolutions
-          resolveCache.stats.cacheHits += message.resolveCacheStats.cacheHits
-          resolveCache.stats.cacheMisses += message.resolveCacheStats.cacheMisses
-          resolveCache.stats.entriesAdded += message.resolveCacheStats.entriesAdded
         }
         if (message.type === 'testfileFinished' && resolveCache?.mode === 'probe') {
           resolveCache.probesCompleted++

@@ -14,18 +14,13 @@
 //
 // Only file: URLs under node_modules are kept. A hit returns the resolution
 // result exactly as the miss did, including the format and import attributes.
-import type {
-  ResolveCacheEntries,
-  ResolveCacheEntry,
-  ResolveCacheStats,
-} from '../../node/pools/types'
+import type { ResolveCacheEntries, ResolveCacheEntry } from '../../node/pools/types'
 import module from 'node:module'
 import { MAX_RESOLVE_CACHE_ENTRIES } from '../../node/pools/types'
 
 let added: ResolveCacheEntries | undefined
 let remaining = 0
 let mode: 'probe' | 'cache' = 'cache'
-let stats: ResolveCacheStats | undefined
 const conditionsKeys = new WeakMap<string[], string>()
 const importAttributesKeys = new WeakMap<object, string>()
 
@@ -77,30 +72,17 @@ function getResolveCacheKey(
 export function installResolveCache(
   entries: ResolveCacheEntries,
   resolveCacheMode: 'probe' | 'cache' = 'cache',
-  telemetry = false,
 ): void {
   if (added || typeof module.registerHooks !== 'function') {
     return
   }
   added = {}
   mode = resolveCacheMode
-  stats = telemetry
-    ? { probeResolutions: 0, cacheHits: 0, cacheMisses: 0, entriesAdded: 0 }
-    : undefined
   remaining = Math.max(0, MAX_RESOLVE_CACHE_ENTRIES - Object.keys(entries).length)
   module.registerHooks({
     resolve(specifier, context, nextResolve) {
       const key = getResolveCacheKey(specifier, context)
       const hit = mode === 'cache' ? (entries[key] ?? added![key]) : undefined
-      if (stats) {
-        if (hit) {
-          stats.cacheHits++
-        } else if (mode === 'cache') {
-          stats.cacheMisses++
-        } else {
-          stats.probeResolutions++
-        }
-      }
       if (hit) {
         return { ...hit, shortCircuit: true }
       }
@@ -117,9 +99,6 @@ export function installResolveCache(
         }
         added![key] = entry
         remaining--
-        if (stats) {
-          stats.entriesAdded++
-        }
       }
       return result
     },
@@ -131,16 +110,4 @@ export function takeResolveCacheEntries(): ResolveCacheEntries | undefined {
   const entries = added
   added = entries && {}
   return entries && Object.keys(entries).length ? entries : undefined
-}
-
-/** The resolver counters since the previous worker response. */
-export function takeResolveCacheStats(): ResolveCacheStats | undefined {
-  const current = stats
-  if (stats) {
-    stats = { probeResolutions: 0, cacheHits: 0, cacheMisses: 0, entriesAdded: 0 }
-  }
-  return current &&
-    (current.probeResolutions || current.cacheHits || current.cacheMisses || current.entriesAdded)
-    ? current
-    : undefined
 }

@@ -12,7 +12,7 @@ import { Traces } from '../../utils/traces'
 import * as listeners from '../listeners'
 import { createRuntimeRpc } from '../rpc'
 import * as entrypoint from '../worker'
-import { installResolveCache, takeResolveCacheEntries, takeResolveCacheStats } from './resolveCache'
+import { installResolveCache, takeResolveCacheEntries } from './resolveCache'
 
 function createImportMetaEnvProxy(): MetaEnv {
   const booleanKeys = ['DEV', 'PROD', 'SSR']
@@ -136,7 +136,6 @@ export function init(worker: Options): void {
     if (response.type === 'testfileFinished' || response.type === 'stopped') {
       const entries = takeResolveCacheEntries()
       response.resolveCache = entries && JSON.stringify(entries)
-      response.resolveCacheStats = takeResolveCacheStats()
     }
     worker.post(worker.serialize ? worker.serialize(response) : response)
   }
@@ -158,11 +157,7 @@ export function init(worker: Options): void {
         poolId = message.poolId
 
         if (message.resolveCache) {
-          installResolveCache(
-            JSON.parse(message.resolveCache),
-            message.resolveCacheMode,
-            message.resolveCacheTelemetry,
-          )
+          installResolveCache(JSON.parse(message.resolveCache), message.resolveCacheMode)
         }
 
         if (message.context.config.disableColors) {

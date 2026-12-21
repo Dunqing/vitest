@@ -86,9 +86,7 @@ export function createPool(ctx: Vitest): ProcessPool {
     const projectExecArgvs = new WeakMap<TestProject, string[]>()
     // per run, so a rerun in watch mode never sees a result from before a file changed
     const projectResolveCaches = new WeakMap<TestProject, ResolveCacheState | null>()
-    const resolveCacheStates = new Map<TestProject, ResolveCacheState>()
     const isolatedFiles = countIsolatedFiles(specs)
-    const resolveCacheTelemetry = process.env.VITEST_INTERNAL_RESOLVE_CACHE_STATS === '1'
 
     for (const group of groups) {
       if (!group) {
@@ -189,22 +187,9 @@ export function createPool(ctx: Vitest): ProcessPool {
                 mode: 'probe',
                 probesStarted: 0,
                 probesCompleted: 0,
-                ...(resolveCacheTelemetry
-                  ? {
-                      stats: {
-                        probeResolutions: 0,
-                        cacheHits: 0,
-                        cacheMisses: 0,
-                        entriesAdded: 0,
-                      },
-                    }
-                  : {}),
               }
             : null
           projectResolveCaches.set(project, resolveCache)
-          if (resolveCache) {
-            resolveCacheStates.set(project, resolveCache)
-          }
         }
 
         taskGroup.push({
@@ -269,17 +254,6 @@ export function createPool(ctx: Vitest): ProcessPool {
       const groupResults = await Promise.allSettled(promises)
 
       results.push(...groupResults)
-    }
-
-    if (resolveCacheTelemetry) {
-      for (const [project, state] of resolveCacheStates) {
-        const stats = state.stats
-        if (stats) {
-          ctx.logger.log(
-            `[resolve-cache] project=${project.name || '<root>'} mode=${state.mode} probes=${state.probesCompleted} entries=${Object.keys(state.entries).length} probeResolutions=${stats.probeResolutions} cacheHits=${stats.cacheHits} cacheMisses=${stats.cacheMisses} entriesAdded=${stats.entriesAdded}`,
-          )
-        }
-      }
     }
 
     const errors = results
