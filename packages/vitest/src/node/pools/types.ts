@@ -13,33 +13,6 @@ export interface PoolRunnerInitializer {
   createPoolWorker: (options: PoolOptions) => PoolWorker
 }
 
-/** Keep probing briefly before enabling the cache for a run. */
-export const MAX_RESOLVE_CACHE_PROBES = 2
-
-/** Require enough dependency resolutions to amortize the cache overhead. */
-export const MIN_RESOLVE_CACHE_ENTRIES = 64
-
-/** Limit the amount of resolution state sent between workers. */
-export const MAX_RESOLVE_CACHE_ENTRIES = 16_384
-
-/** The part of a resolve result that affects the subsequent load. */
-export interface ResolveCacheEntry {
-  url: string
-  format?: string | null
-  importAttributes?: Record<string, string | undefined>
-}
-
-/** Node resolution results keyed by the complete resolve context. */
-export type ResolveCacheEntries = Record<string, ResolveCacheEntry>
-
-export interface ResolveCacheState {
-  entries: ResolveCacheEntries
-  mode: 'probe' | 'cache' | 'off'
-  probesStarted: number
-  probesCompleted: number
-  snapshot?: string
-}
-
 export interface PoolOptions {
   distPath: string
   project: TestProject
@@ -48,8 +21,6 @@ export interface PoolOptions {
   environment: ContextTestEnvironment
   execArgv: string[]
   env: Partial<NodeJS.ProcessEnv>
-  /** Shared by the run's isolated workers of the project; see runtime/workers/resolveCache.ts */
-  resolveCache?: ResolveCacheState
 }
 
 export interface PoolWorker {
@@ -89,7 +60,6 @@ export interface PoolTask {
   execArgv: string[]
   context: WorkerExecuteContext
   memoryLimit: number | null
-  resolveCache?: ResolveCacheState
 }
 
 export interface PoolRunnerOTEL {
@@ -115,8 +85,6 @@ export type WorkerRequest = { __vitest_worker_request__: true } & (
         sdkPath?: string
         otelCarrier?: OTELCarrier
       }
-      resolveCache?: string
-      resolveCacheMode?: 'probe' | 'cache'
     }
   | {
       type: 'stop'
@@ -137,15 +105,6 @@ export type WorkerRequest = { __vitest_worker_request__: true } & (
 
 export type WorkerResponse = { __vitest_worker_response__: true } & (
   | { type: 'started'; error?: unknown }
-  | {
-      type: 'stopped'
-      error?: unknown
-      resolveCache?: string
-    }
-  | {
-      type: 'testfileFinished'
-      usedMemory?: number
-      error?: unknown
-      resolveCache?: string
-    }
+  | { type: 'stopped'; error?: unknown }
+  | { type: 'testfileFinished'; usedMemory?: number; error?: unknown }
 )

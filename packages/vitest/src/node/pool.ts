@@ -2,12 +2,11 @@ import type { Awaitable } from '@vitest/utils'
 import type { ContextTestEnvironment } from '../types/worker'
 import type { Vitest } from './core'
 import type { BrowserPool } from './pools/browser'
-import type { PoolTask, ResolveCacheState } from './pools/types'
+import type { PoolTask } from './pools/types'
 import type { TestProject } from './project'
 import type { TestSpecification } from './test-specification'
 import type { ResolvedConfig } from './types/config'
 import { existsSync } from 'node:fs'
-import nodeModule from 'node:module'
 import * as nodeos from 'node:os'
 import process from 'node:process'
 import { isatty } from 'node:tty'
@@ -23,11 +22,6 @@ import { Pool } from './pools/pool'
 const suppressWarningsPath = resolve(rootDir, './suppress-warnings.cjs')
 
 const COMPILE_CACHE_MIN_FILES_RATIO = 10
-const MIN_RESOLVE_CACHE_FILES = 8
-
-// a preload or loader of the user's can register resolve hooks, which run after
-// the resolution cache's hook and which a cache hit would skip
-const PRELOAD_FLAG_RE = /^(?:--import|--require|-r|--loader|--experimental-loader)(?:=|$)/
 
 type RunWithFiles = (files: TestSpecification[], invalidates?: string[]) => Promise<void>
 
@@ -84,9 +78,7 @@ export function createPool(ctx: Vitest): ProcessPool {
 
     const projectEnvs = new WeakMap<TestProject, Partial<NodeJS.ProcessEnv>>()
     const projectExecArgvs = new WeakMap<TestProject, string[]>()
-    // per run, so a rerun in watch mode never sees a result from before a file changed
-    const projectResolveCaches = new WeakMap<TestProject, ResolveCacheState | null>()
-    const isolatedFiles = countIsolatedFiles(specs)
+    const forksFiles = countForksFiles(specs)
 
     for (const group of groups) {
       if (!group) {
@@ -169,29 +161,6 @@ export function createPool(ctx: Vitest): ProcessPool {
           projectExecArgvs.set(project, execArgv)
         }
 
-        // Probe a few workers before enabling resolution sharing. Small or
-        // workspace-heavy suites avoid paying for a cache they will not use.
-        let resolveCache = projectResolveCaches.get(project)
-        if (resolveCache === undefined) {
-          const canProbe =
-            !ctx.config.watch &&
-            (isolatedFiles.get(project) ?? 0) >= MIN_RESOLVE_CACHE_FILES &&
-            project.config.experimental.sharedResolveCache === true &&
-            typeof nodeModule.registerHooks === 'function' &&
-            project.config.isolate &&
-            !project.config.execArgv.some((arg) => PRELOAD_FLAG_RE.test(arg)) &&
-            !(env.NODE_OPTIONS ?? '').split(/\s+/).some((arg) => PRELOAD_FLAG_RE.test(arg))
-          resolveCache = canProbe
-            ? {
-                entries: {},
-                mode: 'probe',
-                probesStarted: 0,
-                probesCompleted: 0,
-              }
-            : null
-          projectResolveCaches.set(project, resolveCache)
-        }
-
         taskGroup.push({
           context: {
             files: specs.map((spec) => ({
@@ -215,8 +184,6 @@ export function createPool(ctx: Vitest): ProcessPool {
           worker: pool,
           isolate: project.config.isolate,
           memoryLimit: getMemoryLimit(ctx.config, pool) ?? null,
-          resolveCache:
-            (pool === 'forks' || pool === 'threads') && resolveCache ? resolveCache : undefined,
         })
       }
     }
@@ -368,10 +335,10 @@ function getMemoryLimit(config: ResolvedConfig, pool: string) {
   return null
 }
 
-function countIsolatedFiles(specs: TestSpecification[]) {
+function countForksFiles(specs: TestSpecification[]) {
   const counts = new Map<TestProject, number>()
   for (const spec of specs) {
-    if (spec.pool === 'forks' || spec.pool === 'threads') {
+    if (spec.pool === 'forks') {
       counts.set(spec.project, (counts.get(spec.project) ?? 0) + 1)
     }
   }
