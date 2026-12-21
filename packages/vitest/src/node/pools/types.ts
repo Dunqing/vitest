@@ -13,6 +13,12 @@ export interface PoolRunnerInitializer {
   createPoolWorker: (options: PoolOptions) => PoolWorker
 }
 
+/** Keep probing briefly before enabling the cache for a run. */
+export const MAX_RESOLVE_CACHE_PROBES = 2
+
+/** Require enough dependency resolutions to amortize the cache overhead. */
+export const MIN_RESOLVE_CACHE_ENTRIES = 64
+
 /** Limit the amount of resolution state sent between workers. */
 export const MAX_RESOLVE_CACHE_ENTRIES = 16_384
 
@@ -26,6 +32,22 @@ export interface ResolveCacheEntry {
 /** Node resolution results keyed by the complete resolve context. */
 export type ResolveCacheEntries = Record<string, ResolveCacheEntry>
 
+export interface ResolveCacheStats {
+  probeResolutions: number
+  cacheHits: number
+  cacheMisses: number
+  entriesAdded: number
+}
+
+export interface ResolveCacheState {
+  entries: ResolveCacheEntries
+  mode: 'probe' | 'cache' | 'off'
+  probesStarted: number
+  probesCompleted: number
+  snapshot?: string
+  stats?: ResolveCacheStats
+}
+
 export interface PoolOptions {
   distPath: string
   project: TestProject
@@ -35,7 +57,7 @@ export interface PoolOptions {
   execArgv: string[]
   env: Partial<NodeJS.ProcessEnv>
   /** Shared by the run's isolated workers of the project; see runtime/workers/resolveCache.ts */
-  resolveCache?: ResolveCacheEntries
+  resolveCache?: ResolveCacheState
 }
 
 export interface PoolWorker {
@@ -75,7 +97,7 @@ export interface PoolTask {
   execArgv: string[]
   context: WorkerExecuteContext
   memoryLimit: number | null
-  resolveCache?: ResolveCacheEntries
+  resolveCache?: ResolveCacheState
 }
 
 export interface PoolRunnerOTEL {
@@ -101,7 +123,9 @@ export type WorkerRequest = { __vitest_worker_request__: true } & (
         sdkPath?: string
         otelCarrier?: OTELCarrier
       }
-      resolveCache?: ResolveCacheEntries
+      resolveCache?: string
+      resolveCacheMode?: 'probe' | 'cache'
+      resolveCacheTelemetry?: boolean
     }
   | {
       type: 'stop'
@@ -122,11 +146,17 @@ export type WorkerRequest = { __vitest_worker_request__: true } & (
 
 export type WorkerResponse = { __vitest_worker_response__: true } & (
   | { type: 'started'; error?: unknown }
-  | { type: 'stopped'; error?: unknown; resolveCache?: ResolveCacheEntries }
+  | {
+      type: 'stopped'
+      error?: unknown
+      resolveCache?: string
+      resolveCacheStats?: ResolveCacheStats
+    }
   | {
       type: 'testfileFinished'
       usedMemory?: number
       error?: unknown
-      resolveCache?: ResolveCacheEntries
+      resolveCache?: string
+      resolveCacheStats?: ResolveCacheStats
     }
 )

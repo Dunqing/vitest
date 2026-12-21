@@ -2,7 +2,7 @@ import type { Awaitable } from '@vitest/utils'
 import type { ContextTestEnvironment } from '../types/worker'
 import type { Vitest } from './core'
 import type { BrowserPool } from './pools/browser'
-import type { PoolTask, ResolveCacheEntries } from './pools/types'
+import type { PoolTask, ResolveCacheState } from './pools/types'
 import type { TestProject } from './project'
 import type { TestSpecification } from './test-specification'
 import type { ResolvedConfig } from './types/config'
@@ -23,6 +23,7 @@ import { Pool } from './pools/pool'
 const suppressWarningsPath = resolve(rootDir, './suppress-warnings.cjs')
 
 const COMPILE_CACHE_MIN_FILES_RATIO = 10
+const MIN_RESOLVE_CACHE_FILES = 8
 
 // a preload or loader of the user's can register resolve hooks, which run after
 // the resolution cache's hook and which a cache hit would skip
@@ -84,8 +85,10 @@ export function createPool(ctx: Vitest): ProcessPool {
     const projectEnvs = new WeakMap<TestProject, Partial<NodeJS.ProcessEnv>>()
     const projectExecArgvs = new WeakMap<TestProject, string[]>()
     // per run, so a rerun in watch mode never sees a result from before a file changed
-    const projectResolveCaches = new WeakMap<TestProject, ResolveCacheEntries | null>()
-    const forksFiles = countForksFiles(specs)
+    const projectResolveCaches = new WeakMap<TestProject, ResolveCacheState | null>()
+    const resolveCacheStates = new Map<TestProject, ResolveCacheState>()
+    const isolatedFiles = countIsolatedFiles(specs)
+    const resolveCacheTelemetry = process.env.VITEST_INTERNAL_RESOLVE_CACHE_STATS === '1'
 
     for (const group of groups) {
       if (!group) {
@@ -168,19 +171,40 @@ export function createPool(ctx: Vitest): ProcessPool {
           projectExecArgvs.set(project, execArgv)
         }
 
-        // Isolated workers share Node's resolution results through the pool
-        // (runtime/workers/resolveCache.ts): each would otherwise resolve the
-        // environment, setup files and externalized dependencies again.
+        // Probe a few workers before enabling resolution sharing. Small or
+        // workspace-heavy suites avoid paying for a cache they will not use.
         let resolveCache = projectResolveCaches.get(project)
         if (resolveCache === undefined) {
-          resolveCache =
+          const canProbe =
+            !ctx.config.watch &&
+            (isolatedFiles.get(project) ?? 0) >= MIN_RESOLVE_CACHE_FILES &&
+            project.config.experimental.sharedResolveCache === true &&
             typeof nodeModule.registerHooks === 'function' &&
             project.config.isolate &&
             !project.config.execArgv.some((arg) => PRELOAD_FLAG_RE.test(arg)) &&
             !(env.NODE_OPTIONS ?? '').split(/\s+/).some((arg) => PRELOAD_FLAG_RE.test(arg))
-              ? {}
-              : null
+          resolveCache = canProbe
+            ? {
+                entries: {},
+                mode: 'probe',
+                probesStarted: 0,
+                probesCompleted: 0,
+                ...(resolveCacheTelemetry
+                  ? {
+                      stats: {
+                        probeResolutions: 0,
+                        cacheHits: 0,
+                        cacheMisses: 0,
+                        entriesAdded: 0,
+                      },
+                    }
+                  : {}),
+              }
+            : null
           projectResolveCaches.set(project, resolveCache)
+          if (resolveCache) {
+            resolveCacheStates.set(project, resolveCache)
+          }
         }
 
         taskGroup.push({
@@ -245,6 +269,17 @@ export function createPool(ctx: Vitest): ProcessPool {
       const groupResults = await Promise.allSettled(promises)
 
       results.push(...groupResults)
+    }
+
+    if (resolveCacheTelemetry) {
+      for (const [project, state] of resolveCacheStates) {
+        const stats = state.stats
+        if (stats) {
+          ctx.logger.log(
+            `[resolve-cache] project=${project.name || '<root>'} mode=${state.mode} probes=${state.probesCompleted} entries=${Object.keys(state.entries).length} probeResolutions=${stats.probeResolutions} cacheHits=${stats.cacheHits} cacheMisses=${stats.cacheMisses} entriesAdded=${stats.entriesAdded}`,
+          )
+        }
+      }
     }
 
     const errors = results
@@ -359,10 +394,10 @@ function getMemoryLimit(config: ResolvedConfig, pool: string) {
   return null
 }
 
-function countForksFiles(specs: TestSpecification[]) {
+function countIsolatedFiles(specs: TestSpecification[]) {
   const counts = new Map<TestProject, number>()
   for (const spec of specs) {
-    if (spec.pool === 'forks') {
+    if (spec.pool === 'forks' || spec.pool === 'threads') {
       counts.set(spec.project, (counts.get(spec.project) ?? 0) + 1)
     }
   }

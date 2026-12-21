@@ -40,11 +40,59 @@ const manifest = new URL('./node_modules/dep-esm/package.json', import.meta.url)
 writeFileSync(manifest, readFileSync(manifest, 'utf-8').replace('./letter-a.js', './letter-b.js'))
 `
 
+const adaptiveDependencies = Object.fromEntries(
+  Array.from({ length: 80 }, (_, index) => {
+    const packageName = `dep-adaptive-${index}`
+    return [
+      [
+        `node_modules/${packageName}/package.json`,
+        JSON.stringify({
+          name: packageName,
+          type: 'module',
+          exports: './index.js',
+          imports: { '#letter': './letter.js' },
+        }),
+      ],
+      [
+        `node_modules/${packageName}/index.js`,
+        `import letter from '#letter'\nexport const value = letter\n`,
+      ],
+      [`node_modules/${packageName}/letter.js`, `export default '${index}'\n`],
+    ]
+  }).flat(),
+)
+
+const adaptiveImports = Array.from(
+  { length: 80 },
+  (_, index) => `import { value as adaptive${index} } from 'dep-adaptive-${index}'`,
+).join('\n')
+const adaptiveProbe = `
+${adaptiveImports}
+${probe}
+`
+const adaptiveSwitcher = `
+import { readFileSync, writeFileSync } from 'node:fs'
+${adaptiveProbe}
+const manifest = new URL('./node_modules/dep-esm/package.json', import.meta.url)
+writeFileSync(manifest, readFileSync(manifest, 'utf-8').replace('./letter-a.js', './letter-b.js'))
+`
+
 function files(count: number, withSwitcher = false) {
   return {
     ...dependencies,
     ...Object.fromEntries(Array.from({ length: count }, (_, i) => [`probe-${i}.test.js`, probe])),
     ...(withSwitcher ? { 'switcher.test.js': switcher } : {}),
+  }
+}
+
+function largeFiles(count: number, withSwitcher = false) {
+  return {
+    ...files(count),
+    ...adaptiveDependencies,
+    ...Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [`probe-${i}.test.js`, adaptiveProbe]),
+    ),
+    ...(withSwitcher ? { 'switcher.test.js': adaptiveSwitcher } : {}),
   }
 }
 
@@ -55,25 +103,48 @@ function probeResults(modules: readonly TestModule[]) {
   return [...new Set(results)]
 }
 
-test.for(['forks', 'threads'] as const)(
-  '%s: isolated workers of a run share resolutions',
-  async (pool) => {
-    const { stderr, results } = await runInlineTests(files(4, true), { pool, maxWorkers: 1 })
+test('forks: large runs share resolutions', async () => {
+  const { stderr, results } = await runInlineTests(largeFiles(16, true), {
+    pool: 'forks',
+    maxWorkers: 1,
+    experimental: { sharedResolveCache: true },
+  })
 
-    expect(stderr).toBe('')
-    // ESM, CommonJS and JSON load through cached results, and the workers after
-    // the switcher still get letter-a.js from the run's cache
-    expect(probeResults(results)).toEqual(['a1 cjs2'])
-  },
-)
+  expect(stderr).toBe('')
+  // The first worker crosses the adaptive threshold, so later workers reuse
+  // the dependency resolutions from the run's cache.
+  expect(probeResults(results)).toEqual(['a1 cjs2'])
+})
+
+test('does not enable sharing by default', async () => {
+  const { stderr, results } = await runInlineTests(files(16, true), {
+    pool: 'forks',
+    maxWorkers: 1,
+  })
+
+  expect(stderr).toBe('')
+  expect(probeResults(results)).toEqual(expect.arrayContaining(['a1 cjs2', 'b1 cjs2']))
+})
+
+test('does not enable sharing for short runs', async () => {
+  const { stderr, results } = await runInlineTests(files(4, true), {
+    pool: 'forks',
+    maxWorkers: 1,
+    experimental: { sharedResolveCache: true },
+  })
+
+  expect(stderr).toBe('')
+  expect(probeResults(results)).toEqual(expect.arrayContaining(['a1 cjs2', 'b1 cjs2']))
+})
 
 test('a rerun in watch mode resolves again', async () => {
   const result = await runInlineTests(files(2, true), {
     pool: 'forks',
     maxWorkers: 1,
     watch: true,
+    experimental: { sharedResolveCache: true },
   })
-  expect(probeResults(result.results)).toEqual(['a1 cjs2'])
+  expect(probeResults(result.results)).toEqual(expect.arrayContaining(['a1 cjs2', 'b1 cjs2']))
 
   const file = result.fs.resolveFile('probe-0.test.js')
   const { testModules } = await result.ctx!.runTestSpecifications(
@@ -103,6 +174,7 @@ test('does not bypass a user resolve hook', async () => {
   const { stderr, results } = await runInlineTests(files(4), {
     pool: 'forks',
     maxWorkers: 1,
+    experimental: { sharedResolveCache: true },
     execArgv: [`--import=data:text/javascript,${preload}`],
   })
 
@@ -114,6 +186,7 @@ test('no shared resolutions when the user adds a preload', async () => {
   const { stderr, results } = await runInlineTests(files(4, true), {
     pool: 'forks',
     maxWorkers: 1,
+    experimental: { sharedResolveCache: true },
     execArgv: ['--import=data:text/javascript,'],
   })
 
@@ -123,6 +196,7 @@ test('no shared resolutions when the user adds a preload', async () => {
 })
 
 test.for([
+  ['threads', { pool: 'threads' }],
   ['isolate: false', { isolate: false }],
   ['vmThreads', { pool: 'vmThreads' }],
 ] as const)('%s keeps loading dependencies', async ([, config]) => {

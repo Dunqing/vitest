@@ -11,6 +11,7 @@ import type {
   PoolTask,
   PoolWorker,
   ResolveCacheEntries,
+  ResolveCacheState,
   WorkerRequest,
   WorkerResponse,
 } from './types'
@@ -18,7 +19,11 @@ import { EventEmitter } from 'node:events'
 import { createDefer } from '@vitest/utils/helpers'
 import { createBirpc } from 'birpc'
 import { createMethodsRPC, createModuleFetcher, prewarmModuleGraph } from './rpc'
-import { MAX_RESOLVE_CACHE_ENTRIES } from './types'
+import {
+  MAX_RESOLVE_CACHE_ENTRIES,
+  MAX_RESOLVE_CACHE_PROBES,
+  MIN_RESOLVE_CACHE_ENTRIES,
+} from './types'
 
 enum RunnerState {
   IDLE = 'idle',
@@ -64,7 +69,7 @@ export class PoolRunner {
   public environment: ContextTestEnvironment
 
   private _lastTestFiles: string[]
-  private _resolveCache: ResolveCacheEntries | undefined
+  private _resolveCache: ResolveCacheState | undefined
   private _prewarming: Promise<void> | undefined
   private _state: RunnerState = RunnerState.IDLE
   private _operationLock: DeferPromise<void> | null = null
@@ -252,6 +257,15 @@ export class PoolRunner {
       const tracesEnabled = projectConfig?.enabled ?? globalConfig?.enabled === true
       const tracesSdk = projectConfig?.sdkPath ?? globalConfig?.sdkPath
 
+      const resolveCache = this._resolveCache
+      if (resolveCache?.mode === 'probe') {
+        resolveCache.probesStarted++
+      }
+      const resolveCacheSnapshot =
+        resolveCache && resolveCache.mode !== 'off'
+          ? (resolveCache.snapshot ??= JSON.stringify(resolveCache.entries))
+          : undefined
+
       this.postMessage({
         type: 'start',
         poolId: this.poolId!,
@@ -274,7 +288,12 @@ export class PoolRunner {
           sdkPath: tracesSdk,
           otelCarrier: this.getOTELCarrier(),
         },
-        resolveCache: this._resolveCache,
+        resolveCache: resolveCacheSnapshot,
+        resolveCacheMode:
+          resolveCache?.mode === 'probe' || resolveCache?.mode === 'cache'
+            ? resolveCache.mode
+            : undefined,
+        resolveCacheTelemetry: !!resolveCache?.stats,
       })
 
       await startPromise
@@ -404,16 +423,39 @@ export class PoolRunner {
       const message = this.worker.deserialize(response) as WorkerResponse
 
       if (typeof message === 'object' && message != null && message.__vitest_worker_response__) {
-        if ('resolveCache' in message && message.resolveCache && this._resolveCache) {
-          let remaining = MAX_RESOLVE_CACHE_ENTRIES - Object.keys(this._resolveCache).length
-          for (const key in message.resolveCache) {
+        const resolveCache = this._resolveCache
+        const entries =
+          'resolveCache' in message && message.resolveCache
+            ? (JSON.parse(message.resolveCache) as ResolveCacheEntries)
+            : undefined
+        if (entries && resolveCache) {
+          let remaining = MAX_RESOLVE_CACHE_ENTRIES - Object.keys(resolveCache.entries).length
+          for (const key in entries) {
             if (remaining <= 0) {
               break
             }
-            if (!(key in this._resolveCache)) {
-              this._resolveCache[key] = message.resolveCache[key]
+            if (!(key in resolveCache.entries)) {
+              resolveCache.entries[key] = entries[key]
+              resolveCache.snapshot = undefined
               remaining--
             }
+          }
+        }
+        if (message.resolveCacheStats && resolveCache?.stats) {
+          resolveCache.stats.probeResolutions += message.resolveCacheStats.probeResolutions
+          resolveCache.stats.cacheHits += message.resolveCacheStats.cacheHits
+          resolveCache.stats.cacheMisses += message.resolveCacheStats.cacheMisses
+          resolveCache.stats.entriesAdded += message.resolveCacheStats.entriesAdded
+        }
+        if (message.type === 'testfileFinished' && resolveCache?.mode === 'probe') {
+          resolveCache.probesCompleted++
+          if (Object.keys(resolveCache.entries).length >= MIN_RESOLVE_CACHE_ENTRIES) {
+            resolveCache.mode = 'cache'
+          } else if (
+            resolveCache.probesCompleted >= MAX_RESOLVE_CACHE_PROBES &&
+            resolveCache.probesCompleted >= resolveCache.probesStarted
+          ) {
+            resolveCache.mode = 'off'
           }
         }
         this._eventEmitter.emit('message', message)

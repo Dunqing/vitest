@@ -12,7 +12,7 @@ import { Traces } from '../../utils/traces'
 import * as listeners from '../listeners'
 import { createRuntimeRpc } from '../rpc'
 import * as entrypoint from '../worker'
-import { installResolveCache, takeResolveCacheEntries } from './resolveCache'
+import { installResolveCache, takeResolveCacheEntries, takeResolveCacheStats } from './resolveCache'
 
 function createImportMetaEnvProxy(): MetaEnv {
   const booleanKeys = ['DEV', 'PROD', 'SSR']
@@ -134,7 +134,9 @@ export function init(worker: Options): void {
     // new resolution cache entries go back when a file finishes, so the worker
     // the pool starts next already gets them, and with 'stopped' for the rest
     if (response.type === 'testfileFinished' || response.type === 'stopped') {
-      response.resolveCache = takeResolveCacheEntries()
+      const entries = takeResolveCacheEntries()
+      response.resolveCache = entries && JSON.stringify(entries)
+      response.resolveCacheStats = takeResolveCacheStats()
     }
     worker.post(worker.serialize ? worker.serialize(response) : response)
   }
@@ -156,7 +158,11 @@ export function init(worker: Options): void {
         poolId = message.poolId
 
         if (message.resolveCache) {
-          installResolveCache(message.resolveCache)
+          installResolveCache(
+            JSON.parse(message.resolveCache),
+            message.resolveCacheMode,
+            message.resolveCacheTelemetry,
+          )
         }
 
         if (message.context.config.disableColors) {

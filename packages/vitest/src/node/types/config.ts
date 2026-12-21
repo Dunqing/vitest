@@ -1076,6 +1076,13 @@ export interface InlineConfig {
      * This option only affects `loader.load` method, Vitest always defines a `loader.resolve` to populate the module graph.
      */
     nodeLoader?: boolean
+    /**
+     * Share Node resolution results between isolated fork and thread workers.
+     * This is opt-in because custom loaders and dependency mutations can make
+     * resolution results stale.
+     * @default false
+     */
+    sharedResolveCache?: boolean
 
     /**
      * Record `expect.poll`, `vi.waitFor`, and `vi.waitUntil` steps of each test and print them as a timeline when the test fails.

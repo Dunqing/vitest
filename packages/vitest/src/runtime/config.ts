@@ -183,6 +183,7 @@ export interface SerializedConfig {
     }
     viteModuleRunner: boolean
     nodeLoader: boolean
+    sharedResolveCache: boolean
     recordDependencies: boolean
     traceTimeline: boolean
   }
