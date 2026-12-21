@@ -220,13 +220,13 @@ export async function runVitest(
         // "none" can be used to disable passing "reporter" option so that default value is used (it's not same as reporters: ["default"])
         ...(reporters === 'none' ? {} : reporters ? { reporters } : { reporters: ['verbose'] }),
         ...cliOptions,
-        env: {
+        env: removeUndefinedValues({
           NO_COLOR: 'true',
           FORCE_COLOR: undefined,
           AI_AGENT: '',
           ...rest.env,
           ...cliOptions?.env,
-        },
+        }),
         // override cache config with the one that was used to run `vitest` from the CLI
         fsModuleCache: rest.fsModuleCache ?? currentConfig.fsModuleCache,
         experimental: {

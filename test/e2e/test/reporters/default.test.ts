@@ -448,9 +448,19 @@ describe('default reporter', async () => {
 
   test('project name color', async () => {
     const { stdout } = await runVitestCli(
-      { preserveAnsi: true },
+      {
+        preserveAnsi: true,
+        nodeOptions: {
+          env: {
+            CI: '',
+            FORCE_COLOR: '1',
+            GITHUB_ACTIONS: '',
+          },
+        },
+      },
       '--root',
       'fixtures/reporters/project-name',
+      '--reporter=default',
     )
 
     expect(stdout).toContain('Example project')

@@ -38,6 +38,7 @@ test('should not pass execArgv to workers when not specified in the config', asy
       'this-works-only-on-main-thread',
       '../../../../node_modules/vitest/vitest.mjs',
       '--run',
+      '--reporter=verbose',
     ],
     {
       nodeOptions: {
@@ -45,6 +46,7 @@ test('should not pass execArgv to workers when not specified in the config', asy
         env: {
           VITEST_MODULE_DIRECTORIES: '/node_modules/,/packages/',
           NO_COLOR: '1',
+          CI: '',
         },
       },
       throwOnError: false,
@@ -65,6 +67,7 @@ test('should let allowed args pass to workers', async () => {
       '--heap-prof-name=heap.prof',
       '../../../../node_modules/vitest/vitest.mjs',
       '--run',
+      '--reporter=verbose',
     ],
     {
       nodeOptions: {
@@ -72,6 +75,7 @@ test('should let allowed args pass to workers', async () => {
         env: {
           VITEST_MODULE_DIRECTORIES: '/node_modules/,/packages/',
           NO_COLOR: '1',
+          CI: '',
         },
       },
       throwOnError: false,

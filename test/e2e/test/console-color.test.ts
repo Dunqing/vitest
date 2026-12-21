@@ -2,18 +2,15 @@ import { expect, test } from 'vitest'
 import { runVitest, runVitestCli } from '../../test-utils'
 
 test('with color', async () => {
-  const { stdout } = await runVitest(
+  const { stdout } = await runVitestCli(
     {
-      root: 'fixtures/console-color',
-      env: {
-        CI: '1',
-        FORCE_COLOR: '1',
-        NO_COLOR: undefined,
-        GITHUB_ACTIONS: undefined,
-      },
+      preserveAnsi: true,
+      nodeOptions: { env: { AI_AGENT: '', FORCE_COLOR: '1' } },
     },
-    [],
-    { preserveAnsi: true },
+    '--root',
+    'fixtures/console-color',
+    '--reporter',
+    'default',
   )
 
   expect(stdout).toContain('\x1B[33mtrue\x1B[39m\n')
@@ -103,18 +100,22 @@ test.skipIf(process.platform === 'win32')(
 )
 
 test('with color, forks pool in TTY parent', async () => {
-  const { stdout } = await runVitest(
+  const { stdout } = await runVitestCli(
     {
-      root: 'fixtures/console-color',
-      env: {
-        CI: undefined,
-        FORCE_COLOR: undefined,
-        NO_COLOR: undefined,
-        GITHUB_ACTIONS: undefined,
+      preserveAnsi: true,
+      nodeOptions: {
+        env: {
+          AI_AGENT: '',
+          CI: '',
+          FORCE_COLOR: '1',
+          FORCE_TTY: 'true',
+        },
       },
     },
-    [],
-    { preserveAnsi: true },
+    '--root',
+    'fixtures/console-color',
+    '--reporter',
+    'default',
   )
 
   expect(stdout).toContain('\x1B[33mtrue\x1B[39m\n')
