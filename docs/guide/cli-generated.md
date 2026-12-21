@@ -1087,6 +1087,13 @@ Control whether Vitest uses Vite's module runner to run the code or fallback to 
 
 Controls whether Vitest will use Node.js Loader API to process in-source or mocked files. This has no effect if `viteModuleRunner` is enabled. Disabling this can increase performance. (default: `true`)
 
+### experimental.sharedResolveCache
+
+- **CLI:** `--experimental.sharedResolveCache`
+- **Config:** [experimental.sharedResolveCache](/config/experimental#experimental-sharedresolvecache)
+
+Share Node resolution results between isolated fork and thread workers. This is opt-in because custom loaders and dependency mutations can make resolution results stale. (default: `false`)
+
 ### experimental.traceTimeline
 
 - **CLI:** `--experimental.traceTimeline`
