@@ -58,3 +58,7 @@ prof-hook.cjs in-worker profiler loaded with NODE_OPTIONS=--require, prof-sum.py
 Base UI (n22/n24-vmThreads-jsdom) linked vitest with pnpm link: overrides; its 44 failing tests (jest-dom matchers missing) are likely an artifact of that link, identical on every side. TanStack React Query 635aad6 (n*-query-*) installs vitest from a packed tarball (configs/query-setup.diff) with configs/vitest.bench*.ts; all 447 tests pass on every side.
 
 Profiles (prof-*-summary.txt): in-worker sampling at 0.5 ms, shares of non-idle worker samples, inclusive, outermost frame only.
+
+## react-render-stream: load jsdom only for snapshotDOM streams (library patch, scripts/patch-rrs.py v2)
+- Apollo Client 20ccba6, Jest 30, Node 24, full suite, 5 rotating rounds: data/apollo/apollo-rrs-v2.jsonl (v1 patch that loaded jsdom in the getter: apollo-rrs-v1.jsonl; it made a useSuspenseQuery test fail reliably, see apollo-flake.txt).
+- TanStack Query 635aad6 react-query, Vitest upstream main 9d748de9 build, Node 22, 10 rounds: data/rrs-lib/query-rrs-{vmThreads,forks}.jsonl.
