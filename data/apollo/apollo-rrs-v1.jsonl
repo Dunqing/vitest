@@ -1,0 +1,15 @@
+{"round": 0, "side": "base", "wall": 309.46, "cpu": 358.1, "files": "1 failed, 48 skipped, 640 passed, 641 of 689 total", "tests": "2 failed, 839 skipped, 11683 passed, 12524 total", "rc": 1}
+{"round": 0, "side": "patched", "wall": 296.08, "cpu": 302.27, "files": "2 failed, 48 skipped, 639 passed, 641 of 689 total", "tests": "2 failed, 839 skipped, 11683 passed, 12524 total", "rc": 1}
+{"round": 0, "side": "base2", "wall": 313.9, "cpu": 370.93, "files": "48 skipped, 641 passed, 641 of 689 total", "tests": "839 skipped, 11685 passed, 12524 total", "rc": 0}
+{"round": 1, "side": "patched", "wall": 291.55, "cpu": 283.66, "files": "1 failed, 48 skipped, 640 passed, 641 of 689 total", "tests": "1 failed, 839 skipped, 11684 passed, 12524 total", "rc": 1}
+{"round": 1, "side": "base2", "wall": 321.84, "cpu": 394.22, "files": "1 failed, 48 skipped, 640 passed, 641 of 689 total", "tests": "2 failed, 839 skipped, 11683 passed, 12524 total", "rc": 1}
+{"round": 1, "side": "base", "wall": 318.52, "cpu": 380.67, "files": "48 skipped, 641 passed, 641 of 689 total", "tests": "839 skipped, 11685 passed, 12524 total", "rc": 0}
+{"round": 2, "side": "base2", "wall": 320.43, "cpu": 394.73, "files": "1 failed, 48 skipped, 640 passed, 641 of 689 total", "tests": "1 failed, 839 skipped, 11684 passed, 12524 total", "rc": 1}
+{"round": 2, "side": "base", "wall": 326.05, "cpu": 409.24, "files": "48 skipped, 641 passed, 641 of 689 total", "tests": "839 skipped, 11685 passed, 12524 total", "rc": 0}
+{"round": 2, "side": "patched", "wall": 300.84, "cpu": 317.27, "files": "3 failed, 48 skipped, 638 passed, 641 of 689 total", "tests": "3 failed, 839 skipped, 11682 passed, 12524 total", "rc": 1}
+{"round": 3, "side": "base", "wall": 322.91, "cpu": 397.34, "files": "48 skipped, 641 passed, 641 of 689 total", "tests": "839 skipped, 11685 passed, 12524 total", "rc": 0}
+{"round": 3, "side": "patched", "wall": 296.77, "cpu": 306.02, "files": "1 failed, 48 skipped, 640 passed, 641 of 689 total", "tests": "1 failed, 839 skipped, 11684 passed, 12524 total", "rc": 1}
+{"round": 3, "side": "base2", "wall": 322.85, "cpu": 400.77, "files": "48 skipped, 641 passed, 641 of 689 total", "tests": "839 skipped, 11685 passed, 12524 total", "rc": 0}
+{"round": 4, "side": "patched", "wall": 298.53, "cpu": 316.99, "files": "1 failed, 48 skipped, 640 passed, 641 of 689 total", "tests": "1 failed, 839 skipped, 11684 passed, 12524 total", "rc": 1}
+{"round": 4, "side": "base2", "wall": 323.19, "cpu": 404.85, "files": "2 failed, 48 skipped, 639 passed, 641 of 689 total", "tests": "3 failed, 839 skipped, 11682 passed, 12524 total", "rc": 1}
+{"round": 4, "side": "base", "wall": 311.78, "cpu": 361.22, "files": "48 skipped, 641 passed, 641 of 689 total", "tests": "839 skipped, 11685 passed, 12524 total", "rc": 0}
