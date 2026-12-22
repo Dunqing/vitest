@@ -1,0 +1,59 @@
+From 866f0dc64f08eb7285b47b62a70cb620b4f7ec08 Mon Sep 17 00:00:00 2001
+From: Dunqing <dengqing0821@gmail.com>
+Date: Tue, 22 Dec 2026 06:16:20 +0000
+Subject: [PATCH] test(react-query/test-setup): import 'react-render-stream'
+ only in the test that uses it
+
+The global setup imported '@testing-library/react-render-stream' for its
+'cleanup', so every test file loaded the package, and with it a second
+'jsdom' that the package imports at the top for its 'snapshotDOM' option.
+Only 'useInfiniteQuery.test.tsx' uses it, so call its cleanup there.
+---
+ .../react-query/src/__tests__/useInfiniteQuery.test.tsx     | 6 +++++-
+ packages/react-query/test-setup.ts                          | 2 --
+ 2 files changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/packages/react-query/src/__tests__/useInfiniteQuery.test.tsx b/packages/react-query/src/__tests__/useInfiniteQuery.test.tsx
+index a213a82..fbcca4c 100644
+--- a/packages/react-query/src/__tests__/useInfiniteQuery.test.tsx
++++ b/packages/react-query/src/__tests__/useInfiniteQuery.test.tsx
+@@ -1,6 +1,9 @@
+ import { createKey, sleep } from '@tanstack/query-test-utils'
+ import { fireEvent, render } from '@testing-library/react'
+-import { createRenderStream } from '@testing-library/react-render-stream'
++import {
++  cleanup as cleanupRenderStream,
++  createRenderStream,
++} from '@testing-library/react-render-stream'
+ import * as React from 'react'
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import {
+@@ -43,6 +46,7 @@ describe('useInfiniteQuery', () => {
+   afterEach(() => {
+     queryClient.clear()
+     vi.useRealTimers()
++    cleanupRenderStream()
+   })
+ 
+   it('should return the correct states for a successful query', async () => {
+diff --git a/packages/react-query/test-setup.ts b/packages/react-query/test-setup.ts
+index c595950..9e3a0ef 100644
+--- a/packages/react-query/test-setup.ts
++++ b/packages/react-query/test-setup.ts
+@@ -1,13 +1,11 @@
+ import '@testing-library/jest-dom/vitest'
+ import { notifyManager } from '@tanstack/query-core'
+ import { act, cleanup as cleanupRTL } from '@testing-library/react'
+-import { cleanup as cleanupRRS } from '@testing-library/react-render-stream'
+ import { afterEach } from 'vitest'
+ 
+ // https://testing-library.com/docs/react-testing-library/api#cleanup
+ afterEach(() => {
+   cleanupRTL()
+-  cleanupRRS()
+ })
+ 
+ // Wrap notifications with act to make sure React knows about React Query updates
+-- 
+2.43.0
+
